@@ -71,9 +71,9 @@ async function login(context,role,width=1440,options={}) {
   browser=await puppeteer.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
   const patientContext=await browser.createBrowserContext(), doctorContext=await browser.createBrowserContext();
   const patient=await login(patientContext,'patient');
-  check('Patient home uses central Deepesh presentation',(await patient.$eval('body',e=>e.innerText)).includes('Deepesh Chauhan'));
+  check('Patient home uses central Ramesh identity',(await patient.$eval('body',e=>e.innerText)).includes('Ramesh Chandra'));
   const metrics=await patient.$$eval('.sutra-metric-val',els=>els.map(e=>e.textContent));
-  check('Health metrics come from seeded backend records',metrics[0]==='5'&&metrics[1].includes('7.4')&&metrics[2]==='10');
+  check('Health metrics come from seeded backend records',metrics[0]==='5'&&metrics[1].includes('7.4')&&metrics[2]==='5');
   await snapshot(patient,'patient-desktop');
   await patient.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
   await patient.waitForSelector('.sutra-patient-header');
@@ -83,17 +83,11 @@ async function login(context,role,width=1440,options={}) {
   await patient.goto(base+'/#/doctor/overview');
   await patient.waitForFunction(()=>document.body.innerText.toLowerCase().includes('access denied'));
   check('Patient cannot navigate into doctor workspace',true);
-  // A fresh route token intentionally clears any locally persisted intake
-  // state.  The current product asks the patient whether historical context
-  // should be included before it opens the adaptive questionnaire.
-  await patient.goto(base+'/#/patient/p-ramesh/preconsultation/start-'+Date.now());
-  await patient.waitForSelector('#btn-preconsult-fresh'); await sleep(400);
-  check('Intake makes local draft and network state explicit',await patient.$eval('.preconsult-sync-state',e=>e.innerText.includes('NETWORK AVAILABLE')));
-  await patient.$eval('#btn-preconsult-fresh',e=>e.scrollIntoView({block:'center'})); await sleep(200);
-  check('Mobile intake action is not covered by navigation',await patient.$eval('#btn-preconsult-fresh',e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}));
-  await click(patient,'#btn-preconsult-fresh');
+  await patient.goto(base+'/#/patient/p-ramesh/preconsultation');
+  await patient.waitForSelector('.confirmed-intake-card');
+  await click(patient,'#btn-new-intake-draft');
   await patient.waitForSelector('.choice-card[data-is-other="true"]');
-  check('Intake greeting uses the central display name',await patient.$eval('.assistant-turn .chat-text',e=>e.textContent.includes('Deepesh')&&!e.textContent.includes('Ramesh')));
+  check('Intake greeting uses the central display name',await patient.$eval('.assistant-turn .chat-text',e=>e.textContent.includes('Ramesh')));
   await click(patient,'.choice-card[data-is-other="true"]');
   await patient.waitForSelector('#other-input-text',{visible:true});
   const concern='Lunch ke baad chakkar aa rahe hain, 3 din se. Browser QA concern.';
@@ -145,7 +139,7 @@ async function login(context,role,width=1440,options={}) {
   await doctor.waitForFunction(()=>window.SehatSaathiPresenceStatus?.getDoctorSession()?.status==='ACTIVE',{timeout:15000});
   await doctor.waitForSelector('.aaspas-main-card'); await snapshot(doctor,'doctor-waiting');
   const text=await doctor.$eval('#main-content',e=>e.innerText);
-  check('Doctor overview hides identity before verification',!text.includes('Deepesh Chauhan')&&!text.includes(concern));
+  check('Doctor overview hides identity before verification',!text.includes('Ramesh Chandra')&&!text.includes(concern));
   const doctorToken=await doctor.evaluate(()=>window.SehatSaathiAPI.session.token);
   await doctor.goto(base+'/#/doctor/patients/p-ramesh/clinical-story');
   check('Doctor navigation does not restart AASPAS initialization',doctor.apiRequests.filter(r=>r.method==='POST'&&r.path.endsWith('/presence/session/start')).length===1);

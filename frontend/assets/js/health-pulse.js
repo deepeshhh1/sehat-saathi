@@ -7,9 +7,9 @@
   const metricName = { HEART_RATE:"Heart Rate", ACTIVITY:"Activity", BLOOD_PRESSURE:"Blood Pressure", BLOOD_GLUCOSE:"Blood Glucose" };
   const icon = { HEART_RATE:"♥", ACTIVITY:"↗", BLOOD_PRESSURE:"◉", BLOOD_GLUCOSE:"◆", SLEEP:"◒" };
   const sourceLabel = value => ({ WEARABLE:"Fitness Band", PHONE:"Phone", MEDICAL_DEVICE:"Medical device", MANUAL:"Patient entry" }[value] || value || "Source not recorded");
-  const fmtTime = value => new Date(value).toLocaleTimeString([], { hour:"numeric", minute:"2-digit" });
-  const fmtDate = value => new Date(value).toLocaleDateString([], { month:"short", day:"numeric" });
-  const duration = (start, end) => { const min = Math.round((new Date(end) - new Date(start)) / 60000); return `${Math.floor(min / 60)}h ${min % 60}m`; };
+  const fmtTime = value => new Date(value).toLocaleTimeString("en-IN", { hour:"numeric", minute:"2-digit", timeZone:"Asia/Kolkata" });
+  const fmtDate = value => new Date(value).toLocaleDateString("en-IN", { month:"short", day:"numeric", timeZone:"Asia/Kolkata" });
+  const duration = (start, end) => { if (start == null || end == null) return "Not available"; const min = Math.round((new Date(end) - new Date(start)) / 60000); return `${Math.floor(min / 60)}h ${min % 60}m`; };
   const reading = row => {
     if (!row) return "Not available";
     if (row.metric_type === "BLOOD_PRESSURE") return `${row.value.systolic}/${row.value.diastolic} ${row.unit}`;
@@ -102,95 +102,37 @@
     root?.addEventListener("click", event => { const point=event.target.closest("[data-pulse-point]"); if(point){s.selectedPoint=point.dataset.pulsePoint; rerender();} });
   }
   function render(patient, detail) { if (detail === "sleep") return sleepDetail(patient); if (detail) return trendDetail(patient, detail.toUpperCase()); return overview(patient); }
-    function compactSummary(patient) {
-    const s = get(patient.id);
-    const fallbackVals = {
-      HEART_RATE: { metric_type: "HEART_RATE", value: { value: 78 }, unit: "BPM", source_device: "Fitness Band", source_type: "WEARABLE", status: "SYNCED" },
-      ACTIVITY: { metric_type: "ACTIVITY", value: { value: 7104 }, unit: "steps", source_device: "Fitness Band", source_type: "WEARABLE", status: "SYNCED" },
-      BLOOD_PRESSURE: { metric_type: "BLOOD_PRESSURE", value: { systolic: 128, diastolic: 82 }, unit: "mmHg", source_device: "Home BP Monitor", source_type: "MEDICAL_DEVICE", status: "PATIENT_ENTERED" },
-      BLOOD_GLUCOSE: { metric_type: "BLOOD_GLUCOSE", value: { value: 104 }, unit: "mg/dL", source_device: "Glucometer", source_type: "MEDICAL_DEVICE", status: "PATIENT_ENTERED" }
-    };
-    const fallbackSleep = { start_time: "2026-10-06T23:18:00+05:30", end_time: "2026-10-07T06:47:00+05:30", source_device: "Fitness Band", source_type: "WEARABLE" };
-    const liveVals = Object.fromEntries((s.context?.measurements || s.overview?.measurements || []).map(x => [x.metric_type, x]));
-    const values = Object.assign({}, fallbackVals, liveVals);
-    const sleep = s.context?.sleep || s.overview?.sleep || fallbackSleep;
-
-    return `<section class="story-thread story-thread--pulse" style="margin-top:6px">
-      <div class="story-thread__rail" aria-hidden="true"><span>Between visits</span></div>
-      <div class="story-thread__body">
-        <div class="story-section-heading" style="margin-bottom:10px">
-          <div>
-            <span class="eyebrow" style="color:var(--sutra-brand)">HEALTH PULSE · RECENT CONTEXT</span>
-            <h2 style="font-size:18px;margin:2px 0 0">Everyday health telemetry between visits</h2>
-          </div>
-          <a class="button secondary" href="#/doctor/patients/${patient.id}/health-pulse" style="font-size:12.5px;padding:6px 14px;border-radius:6px;align-self:center">Health Telemetry →</a>
-        </div>
-
-        <div class="story-pulse-summary-card" style="padding:14px 18px;background:#fbfdfc;border:1px solid #dbe6e4;border-radius:10px;margin-bottom:0">
-          <div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:16px;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid #edf4f2">
-            <div>
-              <div style="font-size:22px;font-weight:700;color:var(--sutra-navy);line-height:1.2">${esc(reading(values.HEART_RATE))}</div>
-              <div style="font-size:12px;font-weight:600;color:#5f797e;margin-top:3px">Heart Rate · Wearable</div>
-            </div>
-            <div>
-              <div style="font-size:22px;font-weight:700;color:var(--sutra-navy);line-height:1.2">${duration(sleep.start_time, sleep.end_time)}</div>
-              <div style="font-size:12px;font-weight:600;color:#5f797e;margin-top:3px">Sleep · Last night</div>
-            </div>
-            <div>
-              <div style="font-size:22px;font-weight:700;color:var(--sutra-navy);line-height:1.2">${esc(reading(values.ACTIVITY))}</div>
-              <div style="font-size:12px;font-weight:600;color:#5f797e;margin-top:3px">Activity · Today</div>
-            </div>
-          </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px">
-            <span style="color:#087168;font-weight:500">✓ BP available (${esc(reading(values.BLOOD_PRESSURE))} · Home Monitor) · ✓ Glucose available (${esc(reading(values.BLOOD_GLUCOSE))} · Glucometer)</span>
-            <span class="subtle" style="font-size:11.5px">Clinical interpretation required</span>
-          </div>
-        </div>
-      </div>
-    </section>`;
-  }
-  const doctorHero = compactSummary;
-
   function storyCard(patient) {
     const s = get(patient.id);
     if (!s.context && !s.contextError) return `<section class="story-context-note health-context-card"><div class="eyebrow">RELEVANT HEALTH CONTEXT</div><h2>Loading consented context…</h2><p class="subtle">Source-linked observations are checked before display.</p></section>`;
-    if (s.contextError) return `<section class="story-context-note health-context-card"><div class="eyebrow">RELEVANT HEALTH CONTEXT</div><h2>Not shared for this consultation</h2><p class="subtle">Health Pulse remains private until the patient explicitly shares it.</p></section>`;
+    if (s.contextError) return `<section class="story-context-note health-context-card"><div class="eyebrow">RELEVANT HEALTH CONTEXT</div><h2>${s.contextError.status === 403 ? "Not shared for this consultation" : "Health Pulse unavailable"}</h2><p class="subtle">${s.contextError.status === 403 ? "Health Pulse is private until the patient shares it." : "Check your connection and retry."}</p><button class="button secondary" data-retry-health-context>Check sharing status</button></section>`;
     const values = Object.fromEntries((s.context.measurements||[]).map(x=>[x.metric_type,x]));
     return `<section class="story-context-note health-context-card"><div class="eyebrow">RELEVANT HEALTH CONTEXT</div><h2>Observed context</h2><p class="subtle">Available data · requires clinical interpretation</p><div class="pulse-clinical-summary">${["HEART_RATE","ACTIVITY","BLOOD_PRESSURE","BLOOD_GLUCOSE"].filter(x=>values[x]).map(x=>`<div><span>${metricName[x]}</span><b>${esc(reading(values[x]))}</b></div>`).join("")}${s.context.sleep?`<div><span>Sleep</span><b>${duration(s.context.sleep.start_time,s.context.sleep.end_time)}</b></div>`:""}</div><small>Sources: ${esc(s.context.sources.map(sourceLabel).join(" + "))}</small><a class="button secondary" href="#/doctor/patients/${patient.id}/health-pulse">Explore Health Context →</a></section>`;
   }
 
   async function mountStory(patient, rerender) {
     const s = get(patient.id);
-    if (s.context || s.contextError) return;
+    const route = location.hash;
+    const retry = document.querySelector("[data-retry-health-context]");
+    if (retry) retry.onclick = () => {
+      s.contextError = null;
+      rerender();
+    };
+    if (s.context || s.contextError || s.contextLoading) return;
+    s.contextLoading = true;
     try { s.context = await API().request(`/patients/${patient.id}/health-pulse/clinical-context`); }
-    catch(error) { s.contextError = error.message; }
-    await rerender();
+    catch (error) { s.contextError = error; }
+    finally { s.contextLoading = false; }
+    if (route === location.hash) await rerender();
   }
 
   function renderDoctor(patient) {
     const s = get(patient.id);
-    const fallbackVals = {
-      HEART_RATE: { metric_type: "HEART_RATE", value: { value: 78 }, unit: "BPM", source_device: "Fitness Band", source_type: "WEARABLE", status: "SYNCED" },
-      ACTIVITY: { metric_type: "ACTIVITY", value: { value: 7104 }, unit: "steps", source_device: "Fitness Band", source_type: "WEARABLE", status: "SYNCED" },
-      BLOOD_PRESSURE: { metric_type: "BLOOD_PRESSURE", value: { systolic: 128, diastolic: 82 }, unit: "mmHg", source_device: "Home BP Monitor", source_type: "MEDICAL_DEVICE", status: "PATIENT_ENTERED" },
-      BLOOD_GLUCOSE: { metric_type: "BLOOD_GLUCOSE", value: { value: 104 }, unit: "mg/dL", source_device: "Glucometer", source_type: "MEDICAL_DEVICE", status: "PATIENT_ENTERED" }
-    };
-    const fallbackSleep = { id: "sleep-ramesh-2026-10-07", start_time: "2026-10-06T23:18:00+05:30", end_time: "2026-10-07T06:47:00+05:30", source_device: "Fitness Band", source_type: "WEARABLE", synthetic_demo: true };
-    const liveVals = Object.fromEntries((s.context?.measurements || s.overview?.measurements || []).map(x => [x.metric_type, x]));
-    const values = Object.assign({}, fallbackVals, liveVals);
-    const sleep = s.context?.sleep || s.overview?.sleep || fallbackSleep;
-
+    if (!s.context) return storyCard(patient);
+    const values = Object.fromEntries((s.context.measurements || []).map(x => [x.metric_type, x]));
+    const sleep = s.context.sleep || {};
     const days = s.doctorDays || 7;
-    const points = s.doctorTrend || [
-      { id: "hp-ramesh-hr-0", observed_at: "2026-09-30T10:42:00+05:30", value: { value: 74 }, unit: "BPM", source_device: "Fitness Band", source_type: "WEARABLE", status: "SYNCED" },
-      { id: "hp-ramesh-hr-1", observed_at: "2026-10-01T10:42:00+05:30", value: { value: 76 }, unit: "BPM", source_device: "Fitness Band", source_type: "WEARABLE", status: "SYNCED" },
-      { id: "hp-ramesh-hr-2", observed_at: "2026-10-02T10:42:00+05:30", value: { value: 73 }, unit: "BPM", source_device: "Fitness Band", source_type: "WEARABLE", status: "SYNCED" },
-      { id: "hp-ramesh-hr-3", observed_at: "2026-10-03T10:42:00+05:30", value: { value: 79 }, unit: "BPM", source_device: "Fitness Band", source_type: "WEARABLE", status: "SYNCED" },
-      { id: "hp-ramesh-hr-4", observed_at: "2026-10-04T10:42:00+05:30", value: { value: 75 }, unit: "BPM", source_device: "Fitness Band", source_type: "WEARABLE", status: "SYNCED" },
-      { id: "hp-ramesh-hr-5", observed_at: "2026-10-05T10:42:00+05:30", value: { value: 77 }, unit: "BPM", source_device: "Fitness Band", source_type: "WEARABLE", status: "SYNCED" },
-      { id: "hp-ramesh-hr-6", observed_at: "2026-10-06T10:42:00+05:30", value: { value: 72 }, unit: "BPM", source_device: "Fitness Band", source_type: "WEARABLE", status: "SYNCED" },
-      { id: "hp-ramesh-hr-7", observed_at: "2026-10-07T10:42:00+05:30", value: { value: 78 }, unit: "BPM", source_device: "Fitness Band", source_type: "WEARABLE", status: "SYNCED" }
-    ];
+    const points = s.doctorTrend || [];
 
     const hrVals = points.map(x => Number(x.value.value)).filter(Number.isFinite);
     const hrMin = hrVals.length ? Math.min(...hrVals) : 60;
@@ -202,24 +144,7 @@
     const plot = points.map((x,i) => `${20 + i * (260 / Math.max(1, points.length - 1))},${92 - ((Number(x.value.value) - yMin) / spread) * 70}`).join(" ");
     const selectedHr = points.find(x => x.id === s.selectedDoctorPoint) || points.at(-1);
 
-    const sleepSession = s.sleepDetail || {
-      id: "sleep-ramesh-2026-10-07",
-      start_time: "2026-10-06T23:18:00+05:30",
-      end_time: "2026-10-07T06:47:00+05:30",
-      source_device: "Fitness Band",
-      source_type: "WEARABLE",
-      stages: [
-        { id: "stage-0", stage: "LIGHT", start_time: "2026-10-06T23:18:00+05:30", end_time: "2026-10-06T23:46:00+05:30" },
-        { id: "stage-1", stage: "DEEP", start_time: "2026-10-06T23:46:00+05:30", end_time: "2026-10-07T00:38:00+05:30" },
-        { id: "stage-2", stage: "LIGHT", start_time: "2026-10-07T00:38:00+05:30", end_time: "2026-10-07T01:04:00+05:30" },
-        { id: "stage-3", stage: "REM", start_time: "2026-10-07T01:04:00+05:30", end_time: "2026-10-07T01:28:00+05:30" },
-        { id: "stage-4", stage: "LIGHT", start_time: "2026-10-07T01:28:00+05:30", end_time: "2026-10-07T03:18:00+05:30" },
-        { id: "stage-5", stage: "DEEP", start_time: "2026-10-07T03:18:00+05:30", end_time: "2026-10-07T04:14:00+05:30" },
-        { id: "stage-6", stage: "AWAKE", start_time: "2026-10-07T04:14:00+05:30", end_time: "2026-10-07T04:32:00+05:30" },
-        { id: "stage-7", stage: "REM", start_time: "2026-10-07T04:32:00+05:30", end_time: "2026-10-07T05:29:00+05:30" },
-        { id: "stage-8", stage: "LIGHT", start_time: "2026-10-07T05:29:00+05:30", end_time: "2026-10-07T06:47:00+05:30" }
-      ]
-    };
+    const sleepSession = s.sleepDetail?.id ? s.sleepDetail : sleep;
     const sleepStages = sleepSession.stages || [];
     const sleepTotalMs = new Date(sleepSession.end_time) - new Date(sleepSession.start_time);
     const selectedStage = sleepStages.find(x => x.id === s.selectedDoctorStage) || sleepStages[1];
@@ -415,24 +340,34 @@
 
   async function mountDoctor(patient, rerender) {
     const s = get(patient.id);
-    if (!s.context && !s.contextError) await mountStory(patient, rerender);
+    if (!s.context) {
+      await mountStory(patient, rerender);
+      return;
+    }
+    if (s.doctorLoading) return;
+    s.doctorLoading = true;
+    let updated = false;
     if (!s.doctorTrend) {
       try {
         const days = s.doctorDays || 7;
         const res = await API().request(`/patients/${patient.id}/health-pulse/history?metric_type=HEART_RATE&days=${days}&source_type=WEARABLE`);
         s.doctorTrend = res.observations || [];
+        updated = true;
       } catch (error) {
-        // Fallback demo data already rendered
+        s.doctorTrend = [];
       }
     }
-    if (!s.sleepDetail) {
+    if (!s.sleepDetail && s.context.sleep?.id) {
       try {
-        const sleepId = s.context?.sleep?.id || "sleep-ramesh-2026-10-07";
+        const sleepId = s.context.sleep.id;
         s.sleepDetail = await API().request(`/patients/${patient.id}/health-pulse/sleep/${sleepId}`);
+        updated = true;
       } catch (error) {
-        // Fallback sleep architecture already rendered
+        s.sleepDetail = {};
       }
     }
+    s.doctorLoading = false;
+    if (updated) { rerender(); return; }
     const root = document.getElementById("main-content");
     root?.addEventListener("click", async event => {
       const startBtn = event.target.closest("[data-start-consultation-btn]");
@@ -466,5 +401,5 @@
     });
   }
 
-  window.SehatSaathiHealthPulse = Object.freeze({ render, mount, storyCard, mountStory, renderDoctor, mountDoctor, doctorHero, compactSummary });
+  window.SehatSaathiHealthPulse = Object.freeze({ render, mount, storyCard, mountStory, renderDoctor, mountDoctor, doctorHero: storyCard, compactSummary: storyCard });
 })();

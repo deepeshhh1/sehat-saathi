@@ -32,5 +32,11 @@
     } catch { current = null; }
   }
   window.SehatSutraRuntime = { last: () => current };
-  poll(); setInterval(poll, 3000);
+  if (location.hostname.endsWith(".vercel.app")) {
+    const summary = document.getElementById("runtime-summary");
+    if (summary) summary.textContent = "Hardware readiness is available in the local clinic runtime.";
+  } else if (document.getElementById("runtime-summary") || document.getElementById("runtime-beacon-status")) {
+    poll();
+    setInterval(poll, 3000);
+  }
 })();

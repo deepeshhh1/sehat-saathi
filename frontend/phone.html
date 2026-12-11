@@ -145,7 +145,7 @@
       <div style="display:flex;align-items:center;gap:10px">
         <div class="avatar" id="patient-avatar" style="width:36px;height:36px;font-size:13px;background:#0284c7;color:#fff;font-weight:750">DC</div>
         <div>
-          <b id="patient-bar-name" style="font-size:14px;color:var(--ink, #0f172a);display:block">Deepesh Chauhan</b>
+          <b id="patient-bar-name" style="font-size:14px;color:var(--ink, #0f172a);display:block">Ramesh Chandra</b>
           <span id="patient-bar-meta" style="font-size:12px;color:var(--muted, #64748b)">UHID 10482 · General Medicine</span>
         </div>
       </div>
@@ -165,7 +165,7 @@
     </main>
 
     <footer style="padding:12px 16px;background:var(--card-sub, #f8fafc);border-top:1px solid var(--line, #e2e8f0);text-align:center;font-size:11.5px;color:var(--muted, #94a3b8)">
-      Sehat Saathi · Civil Hospital Kangra · 2026
+      Sehat Saathi · Kangra District Hospital · 2026
     </footer>
   </div>
 
@@ -218,7 +218,7 @@
         const metaEl = document.getElementById("patient-bar-meta");
         const tokenEl = document.getElementById("patient-bar-token");
         const avatarEl = document.getElementById("patient-avatar");
-        const pName = intent?.patient_name || (targetPatientId === "p-ramesh" ? "Deepesh Chauhan" : "Patient");
+        const pName = intent?.patient_name || (targetPatientId === "p-ramesh" ? "Ramesh Chandra" : "Patient");
         const pUhid = intent?.patient_uhid || (targetPatientId === "p-ramesh" ? "10482" : "—");
         const pToken = intent?.patient_token || (targetPatientId === "p-ramesh" ? "GM-18" : "—");
 
@@ -245,7 +245,7 @@
         }
         updatePatientBar(intent);
         const pInfo = {
-          name: intent?.patient_name || "Deepesh Chauhan",
+          name: intent?.patient_name || "Ramesh Chandra",
           uhid: intent?.patient_uhid || "10482",
           token: intent?.patient_token || "GM-18"
         };

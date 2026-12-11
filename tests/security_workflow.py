@@ -66,7 +66,8 @@ check("Expired challenge rejected", client.post("/api/presence/verify", headers=
 check("Another doctor's session denied", client.get("/api/presence/session/status?doctor_id=d-other", headers=doctor).status_code == 403)
 
 # Draft intake is not sent to the doctor until explicit confirmation.
-start = client.post("/api/preconsultation/start", headers=patient, json={"patient_id":"p-ramesh"}).json()
+check("Confirmed intake refuses an implicit restart", client.post("/api/preconsultation/start", headers=patient, json={"patient_id":"p-ramesh"}).status_code == 409)
+start = client.post("/api/preconsultation/start", headers=patient, json={"patient_id":"p-ramesh","restart":True}).json()
 current = client.get("/api/patients/p-ramesh/preconsultation", headers=patient).json()
 check("New draft clears previous confirmed summary", not current["payload"].get("summary") and not current["payload"].get("reason") and not current["payload"].get("confirmedSummary"))
 check("Empty intake cannot be confirmed", client.post("/api/preconsultation/"+start["conversation_id"]+"/submit",headers=patient,json={"summary":{}}).status_code == 422)

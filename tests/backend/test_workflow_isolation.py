@@ -47,7 +47,7 @@ def test_workflow_and_payment_isolation():
     assert pre_pay_res.status_code == 404, f"Expected 404 before consultation, got {pre_pay_res.status_code}"
 
     # 3. Patient does Sehat Sankalan intake and submits with conversation draft
-    start_res = client.post("/api/preconsultation/start", json={"patient_id": "p-ramesh"}, headers=pat_headers)
+    start_res = client.post("/api/preconsultation/start", json={"patient_id": "p-ramesh", "restart": True}, headers=pat_headers)
     assert start_res.status_code == 200
     conv_id = start_res.json()["conversation_id"]
 

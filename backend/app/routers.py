@@ -17,7 +17,7 @@ from .models import (
     MedicationAssertion, MedicationReconciliation, Patient, PaymentIntent, PreConsultation,
     Prescription, PrescriptionItem, PresenceChallenge, PresenceVerification, DoctorPresenceSession,
     Report, User, Visit, Vital, HealthObservation, SleepSession, SleepStage, HealthPulseConsent,
-    PatientIdentityAssurance
+    PatientIdentityAssurance, PresenceStage
 )
 from .schemas import (
     AttestationRequest, ClinicalDraftRequest, ClinicalSummaryConfirmRequest, ConsentRequest,
@@ -42,14 +42,19 @@ from .reconciliation import acknowledge as acknowledge_reconciliation, records a
 
 router=APIRouter(prefix="/api")
 
+@router.get("/runtime/status")
+def hosted_runtime_status():
+    return {"available": False}
+
+
 # ---------------------------------------------------------------------------
 # Presence progression is visual-only and intentionally short-lived.  The
 # security-critical session, challenge and verified-arrival state live in the
 # database below so a process restart never restores or invents arrival.
 # ---------------------------------------------------------------------------
-import time as _time
 import threading as _threading
-PRESENCE_TTL_SECONDS = 120   # status expires 2 min after last verified check-in
+PRESENCE_TTL_SECONDS = 120
+DEMO_PRESENCE_TTL_SECONDS = 600
 
 def _demo_mode_enabled() -> bool:
     """Web-demo mode: enables the clearly-labelled simulated check-in path.
@@ -64,7 +69,6 @@ def _demo_mode_enabled() -> bool:
 
 def _presence_secret(patient) -> str:
     return (patient.presence_secret if patient else None) or os.getenv("PRESENCE_SECRET") or "sec-ramesh-presence-2026"
-_stage_store: dict[str, dict] = {}      # { patient_id: { stage, updated_at, expires_at } }
 
 SESSION_HEARTBEAT_TIMEOUT_SECONDS: float = 15.0  # Session degrades if no heartbeat in 15s
 SESSION_INITIALIZATION_SECONDS: float = 5.0    # Five-second calibration animation before beacon and proximity activate
@@ -94,20 +98,19 @@ def _get_doctor_session(doctor_id: str, db: Session) -> dict:
             "initialization_remaining_seconds": round(init_remaining, 1) if s.status == "INITIALIZING" else 0.0,
             "device_id": s.device_id, "message": s.message}
 
-def _presence_stage_write(patient_id: str, stage: str, ttl: float = 15.0) -> None:
-    _stage_store[patient_id] = {
-        "stage": stage,
-        "updated_at": _time.monotonic(),
-        "expires_at": _time.monotonic() + ttl,
-    }
+def _presence_stage_write(db: Session, doctor_id: str, patient_id: str, stage: str, ttl: float = 15.0) -> None:
+    db.merge(PresenceStage(doctor_id=doctor_id, patient_id=patient_id, stage=stage,
+                           expires_at=datetime.utcnow() + timedelta(seconds=ttl)))
+    db.commit()
 
-def _presence_stage_read(patient_id: str) -> str:
-    st = _stage_store.get(patient_id)
-    if st and _time.monotonic() < st["expires_at"]:
-        return st["stage"]
-    if patient_id in _stage_store:
-        del _stage_store[patient_id]
-    return "WAITING"
+
+def _presence_stage_read(db: Session, patient_id: str, doctor_id: str | None = None) -> str:
+    query = select(PresenceStage).where(PresenceStage.patient_id == patient_id,
+                                        PresenceStage.expires_at > datetime.utcnow())
+    if doctor_id:
+        query = query.where(PresenceStage.doctor_id == doctor_id)
+    entry = db.scalar(query.order_by(PresenceStage.expires_at.desc()))
+    return entry.stage if entry else "WAITING"
 
 def _presence_read(patient_id: str, db: Session, doctor_id: str | None = None) -> dict | None:
     """Return an unexpired persistent arrival authorization, never stale memory or disconnected session."""
@@ -525,7 +528,9 @@ def start_preconsultation_conversation(body: PreconsultationStartRequest = None,
         "timestamp": datetime.utcnow().isoformat()
     }]
 
-    x = db.scalar(select(PreConsultation).where(PreConsultation.patient_id == pid))
+    x = db.scalar(select(PreConsultation).where(PreConsultation.patient_id == pid).with_for_update())
+    if x and x.status == "CONFIRMED" and not (body and body.restart):
+        raise HTTPException(status_code=409, detail="This intake is confirmed. Review it or explicitly start a new draft.")
     if not x:
         x = PreConsultation(
             id=f"pre-{pid}",
@@ -709,7 +714,7 @@ def get_active_preconsultation_conversation(db: Session = Depends(get_db), user 
         "conversation_id": payload.get("conversation_id"),
         "turns": payload.get("turns", []),
         "current_question": payload.get("current_question"),
-        "summary": payload.get("summary", {}),
+        "summary": payload.get("summary") or (payload if x.status == "CONFIRMED" else {}),
         "questionnaire_mode": payload.get("questionnaire_mode"),
         "synthetic_demo": bool(payload.get("synthetic_demo")),
         "confirmedAt": x.confirmed_at.isoformat() if x.confirmed_at else None
@@ -724,7 +729,7 @@ def submit_preconsultation_conversation(conversation_id: str, body: Preconsultat
 
     payload = x.payload or {}
     if payload.get("conversation_id") != conversation_id:
-        payload["conversation_id"] = conversation_id
+        raise HTTPException(status_code=409, detail="This conversation has been replaced. Reload your current draft.")
     summary = (body.summary if body and body.summary else None) or payload.get("summary") or {}
     concern = str(summary.get("reason") or summary.get("concern") or "").strip()
     if not concern:
@@ -767,8 +772,8 @@ def acknowledge_reconciliation_item(patient_id:str,reconciliation_id:str,db:Sess
 
 @router.get("/doctor/queue")
 def queue(db:Session=Depends(get_db),user=Depends(require_roles("DOCTOR"))):
-    # Registration metadata may be visible; clinical concern and identity stay
-    # protected until acoustic verification succeeds.
+    # Demo registration names are synthetic. Physical mode keeps the existing
+    # arrival gate and never includes clinical concerns in the queue response.
     result = []
     for a in db.scalars(select(Appointment)):
         if a.payload.get("doctorId") != user.doctor_id:
@@ -779,7 +784,8 @@ def queue(db:Session=Depends(get_db),user=Depends(require_roles("DOCTOR"))):
         result.append({"id": a.id, "patient_id": a.patient_id, "patientId": a.patient_id,
                        **{k: a.payload.get(k) for k in ("token", "time", "date", "department", "doctorId", "hospitalId")},
                        "arrivalVerified": verified,
-                       "patientName": p.name if verified else None})
+                       "patientName": p.name if p and (verified or _demo_mode_enabled()) else None,
+                       "uhid": p.uhid if p and (verified or _demo_mode_enabled()) else None})
     return result
 @router.post("/patients/{patient_id}/consultations")
 def start_consultation(patient_id:str,db:Session=Depends(get_db),user=Depends(require_roles("DOCTOR"))):
@@ -1219,9 +1225,14 @@ def confirm_patient_identity(
     if not patient:
         raise HTTPException(status_code=404, detail="Patient not found")
 
+    doc_id = user.doctor_id or user.id
+    session = _get_doctor_session(doc_id, db)
+    if session["status"] != "ACTIVE":
+        raise HTTPException(status_code=400, detail="Check in with an active doctor session before confirming identity.")
     verif = db.scalar(select(PresenceVerification).where(
         PresenceVerification.patient_id == body.patient_id,
-        PresenceVerification.doctor_id == (user.doctor_id or user.id),
+        PresenceVerification.doctor_id == doc_id,
+        PresenceVerification.verified_at >= db.get(DoctorPresenceSession, doc_id).started_at,
         PresenceVerification.status == "VERIFIED",
         PresenceVerification.expires_at > datetime.utcnow(),
     ).order_by(PresenceVerification.verified_at.desc()))
@@ -1278,15 +1289,15 @@ def _verify_presence_core(db: Session, user, patient_id: str, challenge_id: str,
     expected_proof = compute_presence_proof(secret, chal.patient_id, chal.visit_id, chal.nonce)
     
     if not hmac.compare_digest(body.proof_token.strip().lower(), expected_proof.lower()):
-        _presence_stage_write(body.patient_id, "CRYPTOGRAPHIC_PROOF_FAILED", ttl=30.0)
+        _presence_stage_write(db, doc_id, body.patient_id, "CRYPTOGRAPHIC_PROOF_FAILED", ttl=30.0)
         raise HTTPException(status_code=403, detail="Invalid cryptographic presence proof")
     
     consumed = db.execute(update(PresenceChallenge).where(PresenceChallenge.id == chal.id, PresenceChallenge.status == "PENDING").values(status="VERIFIED", verified_at=datetime.utcnow()))
     if consumed.rowcount != 1:
         db.rollback()
         raise HTTPException(status_code=409, detail="Presence challenge already consumed")
-    db.commit()
 
+    # Commit challenge consumption and arrival authorization together.
     # Durable, short-lived authorization.  It has an explicit wall-clock
     # expiry, so a restart cannot turn an old verification into a new arrival.
     arrival_entry = PresenceVerification(
@@ -1295,7 +1306,7 @@ def _verify_presence_core(db: Session, user, patient_id: str, challenge_id: str,
         status="VERIFIED",
         identity_status="UNCONFIRMED",
         verified_at=datetime.utcnow(),
-        expires_at=datetime.utcnow() + timedelta(seconds=PRESENCE_TTL_SECONDS),
+        expires_at=datetime.utcnow() + timedelta(seconds=DEMO_PRESENCE_TTL_SECONDS if demo else PRESENCE_TTL_SECONDS),
         acoustic_evidence=acoustic_evidence,
     )
     db.add(arrival_entry)
@@ -1303,22 +1314,27 @@ def _verify_presence_core(db: Session, user, patient_id: str, challenge_id: str,
     if body.identity_confirmation:
         _apply_identity_confirmation(db, arrival_entry, patient, body.identity_confirmation, user)
     elif chal.visit_id:
-        prev_active_verif = db.scalar(
+        session_start = db.get(DoctorPresenceSession, doc_id).started_at
+        prior_identity_window = (
+            PresenceVerification.verified_at >= session_start
+            if demo else PresenceVerification.expires_at > datetime.utcnow()
+        )
+        prior_verification = db.scalar(
             select(PresenceVerification).where(
                 PresenceVerification.patient_id == patient.id,
                 PresenceVerification.doctor_id == (user.doctor_id or user.id),
                 PresenceVerification.visit_id == chal.visit_id,
                 PresenceVerification.status == "VERIFIED",
                 PresenceVerification.identity_status == "CONFIRMED",
-                PresenceVerification.expires_at > datetime.utcnow(),
+                prior_identity_window,
             ).order_by(PresenceVerification.verified_at.desc())
         )
-        if prev_active_verif:
+        if prior_verification:
             arrival_entry.identity_status = "CONFIRMED"
-            arrival_entry.identity_method = prev_active_verif.identity_method
-            arrival_entry.identity_confirmed_at = prev_active_verif.identity_confirmed_at
-            arrival_entry.identity_verifier = prev_active_verif.identity_verifier
-            arrival_entry.identity_reference = prev_active_verif.identity_reference
+            arrival_entry.identity_method = prior_verification.identity_method
+            arrival_entry.identity_confirmed_at = prior_verification.identity_confirmed_at
+            arrival_entry.identity_verifier = prior_verification.identity_verifier
+            arrival_entry.identity_reference = prior_verification.identity_reference
 
     db.commit()
 
@@ -1355,7 +1371,7 @@ def verify_presence(
 def demo_checkin(
     body: DemoCheckinRequest,
     db: Session = Depends(get_db),
-    user = Depends(require_roles("DOCTOR"))
+    user = Depends(require_roles("DOCTOR", "PATIENT"))
 ):
     """Simulated AASPAS check-in for web testers (demo mode only).
 
@@ -1369,8 +1385,14 @@ def demo_checkin(
     """
     if not _demo_mode_enabled():
         raise HTTPException(status_code=403, detail="Demo check-in is disabled. Set SEHAT_SAATHI_DEMO_MODE=true on a demo deployment to enable it.")
-    doc_id = user.doctor_id or user.id
     authorize_patient(db, user, body.patient_id, require_arrival=False)
+    if user.role == "PATIENT":
+        appointment = db.get(Appointment, f"a-{body.patient_id.removeprefix('p-')}-today")
+        doctor_id = appointment.payload.get("doctorId") if appointment and appointment.patient_id == body.patient_id else None
+        user = db.scalar(select(User).where(User.doctor_id == doctor_id, User.role == "DOCTOR", User.is_active.is_(True))) if doctor_id else None
+        if not user:
+            raise HTTPException(status_code=409, detail="No demo appointment is available for check-in.")
+    doc_id = user.doctor_id or user.id
     patient = db.get(Patient, body.patient_id)
     if not patient:
         raise HTTPException(status_code=404, detail="Patient not found")
@@ -1380,8 +1402,9 @@ def demo_checkin(
     if session["status"] != "ACTIVE":
         now = datetime.utcnow()
         db.merge(DoctorPresenceSession(
-            doctor_id=doc_id, status="ACTIVE", started_at=now, last_heartbeat=now,
-            activation_at=now, device_id="web-demo",
+            doctor_id=doc_id, status="ACTIVE",
+            started_at=(db.get(DoctorPresenceSession, doc_id).started_at if session["status"] == "DEGRADED" else now),
+            last_heartbeat=now, activation_at=now, device_id="web-demo",
             message="OPD Presence Session active (web demo)."))
         db.commit()
     challenge = create_presence_challenge(
@@ -1401,13 +1424,15 @@ def demo_checkin(
 @router.post("/presence/stage")
 def record_presence_stage(
     payload: dict,
+    db: Session = Depends(get_db),
     user = Depends(require_roles("DOCTOR"))
 ):
     """Notify backend of presence progression (e.g., PROXIMITY_DETECTED, CHALLENGE_REQUESTED)."""
     patient_id = payload.get("patient_id", "p-ramesh")
     stage = payload.get("stage", "PROXIMITY_DETECTED")
     ttl = float(payload.get("ttl", 15.0))
-    _presence_stage_write(patient_id, stage, ttl=ttl)
+    authorize_patient(db, user, patient_id, require_arrival=False)
+    _presence_stage_write(db, user.doctor_id or user.id, patient_id, stage, ttl=min(60, max(1, ttl)))
     return {"status": "OK", "stage": stage, "patient_id": patient_id}
 
 
@@ -1530,7 +1555,7 @@ def presence_status(
             "dimensions":       dimensions,
         }
 
-    active_stage = _presence_stage_read(patient_id)
+    active_stage = _presence_stage_read(db, patient_id, doc_id)
     # Only report PRESENCE_EXPIRED if the doctor presence session is ACTIVE and the verification occurred within this session
     session_obj = db.get(DoctorPresenceSession, doc_id)
     expired_entry = None
@@ -1610,7 +1635,7 @@ def presence_status(
                 "state": "PRESENCE_EXPIRED",
                 "label": "Device Presence",
                 "timestamp": expired_entry.expires_at.isoformat(),
-                "detail": f"Presence verification window expired at {expired_entry.expires_at.isoformat()} (120s TTL)",
+                "detail": "Check-in expired. Please check in again.",
             },
             "crypto_verification": {
                 "state": "CRYPTOGRAPHIC_PROOF_PENDING",
@@ -1681,9 +1706,8 @@ def presence_reset(db: Session = Depends(get_db), user = Depends(require_roles("
     doc_id = user.doctor_id or user.id
     db.execute(delete(PresenceVerification).where(PresenceVerification.doctor_id == doc_id))
     db.execute(delete(PatientIdentityAssurance).where(PatientIdentityAssurance.doctor_id == doc_id))
+    db.execute(delete(PresenceStage).where(PresenceStage.doctor_id == doc_id))
     db.commit()
-    for key in list(_stage_store):
-        _stage_store.pop(key, None)
     return {"status": "RESET", "message": "Presence store cleared."}
 
 
@@ -1691,9 +1715,10 @@ def presence_reset(db: Session = Depends(get_db), user = Depends(require_roles("
 def own_arrival(patient_id: str, db: Session=Depends(get_db), user=Depends(current_user)):
     authorize_patient(db, user, patient_id, require_arrival=False)
     entry = _presence_read(patient_id, db)
-    active_stage = "VERIFIED" if entry else _presence_stage_read(patient_id)
+    active_stage = "VERIFIED" if entry else _presence_stage_read(db, patient_id)
     return {
         "present": bool(entry),
+        "demo_mode": _demo_mode_enabled(),
         "verified_at": entry["verified_at"] if entry else None,
         "stage": active_stage,
     }
@@ -1722,6 +1747,9 @@ def start_presence_session(
             existing.status, existing.last_heartbeat, existing.activation_at, existing.message = "ACTIVE", now, now, "OPD Presence Session active (isolated test override)."
             db.commit()
             return _get_doctor_session(doc_id, db)
+        if existing and _get_doctor_session(doc_id, db)["status"] == "DEGRADED":
+            existing.status, existing.activation_at = "ACTIVE", now
+            existing.message = "OPD Presence Session restored."
         if existing and existing.status in {"INITIALIZING", "ACTIVE"}:
             existing.last_heartbeat = now
             if body and body.device_id:
@@ -1736,8 +1764,7 @@ def start_presence_session(
                 )
                 .values(expires_at=now)
             )
-            for k in list(_stage_store.keys()):
-                _stage_store.pop(k, None)
+            db.execute(delete(PresenceStage).where(PresenceStage.doctor_id == doc_id))
 
             db.merge(DoctorPresenceSession(
                 doctor_id=doc_id, status="ACTIVE" if immediate else "INITIALIZING",
@@ -1771,6 +1798,16 @@ def heartbeat_presence_session(
             if s.status == "DEGRADED":
                 s.status, s.activation_at, s.message = "ACTIVE", now, "OPD Presence Session restored."
             elif s.status != "INITIALIZING": s.message = "Heartbeat acknowledged."
+        if _demo_mode_enabled() and s.status == "ACTIVE":
+            rows = db.scalars(select(PresenceVerification).where(
+                PresenceVerification.doctor_id == doc_id,
+                PresenceVerification.status == "VERIFIED",
+                PresenceVerification.verified_at >= s.started_at,
+                PresenceVerification.expires_at > now,
+            ))
+            for row in rows:
+                if (row.acoustic_evidence or {}).get("source") == "DEMO_SIMULATION":
+                    row.expires_at = now + timedelta(seconds=DEMO_PRESENCE_TTL_SECONDS)
         db.commit()
     return _get_doctor_session(doc_id, db)
 
@@ -1796,8 +1833,7 @@ def stop_presence_session(
             )
             .values(expires_at=now)
         )
-        for key in list(_stage_store):
-            _stage_store.pop(key, None)
+        db.execute(delete(PresenceStage).where(PresenceStage.doctor_id == doc_id))
         db.commit()
     return _get_doctor_session(doc_id, db)
 
@@ -1807,9 +1843,8 @@ def reset_presence_session(db: Session = Depends(get_db), user = Depends(require
     doc_id = user.doctor_id or user.id
     db.execute(delete(DoctorPresenceSession).where(DoctorPresenceSession.doctor_id == doc_id))
     db.execute(delete(PresenceVerification).where(PresenceVerification.doctor_id == doc_id))
+    db.execute(delete(PresenceStage).where(PresenceStage.doctor_id == doc_id))
     db.commit()
-    for key in list(_stage_store):
-        _stage_store.pop(key, None)
     return {"status": "RESET", "message": "Doctor presence session and stores reset."}
 
 
@@ -1888,7 +1923,7 @@ def _payment_dict(pi: PaymentIntent, db: Session | None = None) -> dict:
     consultation_label = "General Medicine Consultation"
     medicines = []
     doctor_name = "Dr. Divya Mehta"
-    clinic_name = "Civil Hospital Kangra"
+    clinic_name = "Kangra District Hospital"
 
     if db:
         pat = db.get(Patient, pi.patient_id)

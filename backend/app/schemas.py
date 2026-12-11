@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Literal
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
+from typing import Annotated
 
 class LoginRequest(BaseModel): email: str; password: str
 class TokenResponse(BaseModel): access_token: str; token_type: str = "bearer"; user: dict
@@ -21,6 +22,7 @@ class PreconsultationRequest(BaseModel):
 class PreconsultationStartRequest(BaseModel):
     patient_id: str | None = None
     mode: str = "FRESH"
+    restart: bool = False
 
 class PreconsultationMessageRequest(BaseModel):
     answer: str
@@ -32,7 +34,7 @@ class PreconsultationMessageRequest(BaseModel):
 class PreconsultationSubmitRequest(BaseModel):
     summary: dict | None = None
 class PrescriptionItemRequest(BaseModel):
-    medicine: str
+    medicine: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     strength: str = ""
     dose: str = ""
     frequency: str = ""
@@ -192,7 +194,7 @@ class PaymentIntentResponse(BaseModel):
     patient_id: str
     doctor_id: str
     doctor_name: str = "Dr. Divya Mehta"
-    clinic_name: str = "Civil Hospital Kangra"
+    clinic_name: str = "Kangra District Hospital"
     amount_consultation: int
     amount_medicines: int
     amount_other: int = 0

@@ -21,7 +21,7 @@ def test_golden_demo_payload_and_relevance():
     assert golden_summary()["addedMedicines"][0]["canonicalName"] is None
 
     next_question, _, status = plan_next_question(
-        {"id": "p-ramesh", "name": "Deepesh Chauhan", "chronic_conditions": ["Chronic Kidney Disease Stage 3a"]},
+        {"id": "p-ramesh", "name": "Ramesh Chandra", "chronic_conditions": ["Chronic Kidney Disease Stage 3a"]},
         [{"role": "user", "question_id": "chief_concern", "text": GOLDEN_CONCERN}],
     )
     assert status == "IN_PROGRESS"
@@ -43,7 +43,7 @@ def test_seeded_golden_patient_has_key_records():
     db = SessionLocal()
     try:
         patient = db.get(Patient, "p-ramesh")
-        assert patient and patient.name == "Deepesh Chauhan"
+        assert patient and patient.name == "Ramesh Chandra"
         assert any("Kidney" in condition for condition in patient.chronic_conditions)
         assert db.query(Report).filter(Report.patient_id == "p-ramesh").count() >= 6
         guggulu = db.get(MedicationAssertion, "ma-ramesh-guggulu")

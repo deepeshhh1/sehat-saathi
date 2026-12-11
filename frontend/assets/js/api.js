@@ -39,6 +39,9 @@
     } catch {
       data = { detail: "Unexpected server response" };
     }
+    if (response.status === 401 && path === "/auth/login") {
+      throw Object.assign(new Error("Invalid email or password"), { status: 401 });
+    }
     if (response.status === 401) {
       clear();
       location.hash = "#/login";

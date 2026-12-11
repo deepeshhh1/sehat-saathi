@@ -71,8 +71,8 @@
   function formatTime(isoStr) {
     if (!isoStr) return "";
     try {
-      const d = new Date(isoStr);
-      return d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+      const d = new Date(/T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(isoStr) || !isoStr.includes("T") ? isoStr : isoStr + "Z");
+      return d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
     } catch {
       return "";
     }
@@ -81,7 +81,7 @@
   function formatDate(isoStr) {
     if (!isoStr) return "";
     try {
-      const d = new Date(isoStr);
+      const d = new Date(/T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(isoStr) || !isoStr.includes("T") ? isoStr : isoStr + "Z");
       return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
     } catch {
       return isoStr;
@@ -105,17 +105,17 @@
   // Pre-seed or read active conversation
   function getActiveConversation(patient) {
     const freshStartToken = startTokenFor(patient.id);
-    if (freshStartToken && conversationState[patient.id]?.startToken !== freshStartToken) {
+    if (freshStartToken && !data()?.preConsultations?.some(record => record.patientId === patient.id && ["CONFIRMED", "PATIENT_CONFIRMED"].includes(record.status)) && conversationState[patient.id]?.startToken !== freshStartToken) {
       conversationState[patient.id] = emptyConversation(freshStartToken);
     }
     if (!conversationState[patient.id]) {
       const local = getLocalStore().conversations[patient.id];
       const backendPre = data()?.preConsultations?.find(p => p.patientId === patient.id);
 
-      if (local && local.conversation_id) {
+      if (local && local.conversation_id && !backendPre) {
         conversationState[patient.id] = { ...local, otherMode: false, otherInputText: "", otherExpanded: false, voiceActive: false, ocrModal: null, assistanceModal: false, isSending: false, error: "" };
       } else if (backendPre && ["CONFIRMED", "PATIENT_CONFIRMED"].includes(backendPre.status)) {
-        const payload = backendPre.summary || backendPre.payload || {};
+        const payload = backendPre.payload || backendPre.summary || {};
         const summary = payload.confirmedSummary || payload.summary || (payload.reason ? payload : {});
         conversationState[patient.id] = {
           conversation_id: payload.conversation_id || `conv-${patient.id}-confirmed`,
@@ -373,7 +373,7 @@
       <header class="preconsult-top-bar story-capture-header">
         <div>
           <div class="preconsult-breadcrumbs">
-            <a href="#/patient/${patient.id}/dashboard" class="preconsult-back-link">← Meri Sehat</a>
+            <a href="#/${api()?.session?.user?.role === "CAREGIVER" ? "caregiver" : "patient"}/${patient.id}/${api()?.session?.user?.role === "CAREGIVER" ? "active" : "dashboard"}" class="preconsult-back-link">← Meri Sehat</a>
             <span class="preconsult-sep">/</span>
             <span class="preconsult-brand">SEHAT SAATHI · SEHAT SANKALAN</span>
           </div>
@@ -567,7 +567,7 @@
           ${recorded("Conditions", "conditions", chronic.join(", "))}
           ${recorded("Medicines", "medicines", meds.map(m => m.originalWording || m.canonicalName).filter(Boolean).join(" · "))}
           ${recorded("Allergies", "allergies", allergies.map(a => typeof a === "string" ? a : a.name || a.wording).filter(Boolean).join(", "))}
-          ${recorded("Relevant history and reports", "history", reports.map(r => r.reportType || r.title).filter(Boolean).join(" · "))}
+          ${recorded("Relevant history and reports", "history", [...new Set(reports.map(r => r.reportType || r.title).filter(Boolean))].join(" · "))}
           ${meds.some(m => m.status === "NEEDS_VERIFICATION") ? `<div class="review-item"><span class="review-label">Needs review <span class="tag warn" style="font-size:10px">PATIENT REPORTED</span></span><p style="margin:6px 0 0"><b>Guggulu</b> · identity / strength not verified. Your doctor will review it.</p></div>` : ""}
         </div>
         <div class="review-confirmation-box"><label class="confirm-checkbox-label"><input type="checkbox" id="confirm-intake-checkbox" ${s.isSending ? "disabled" : ""}><span>I reviewed this summary and confirm it for my doctor.</span></label></div>
@@ -589,7 +589,7 @@
 
   function renderConfirmedView(patient, s) {
     const summary = s.summary || {};
-    const currentMeds = (data()?.medicationAssertions || []).filter(m => m.patientId === patient.id && ["CURRENT", "NEEDS_VERIFICATION"].includes(m.status)).map(m => m.originalWording || m.canonicalName).filter(Boolean);
+    const currentMeds = [...new Set((data()?.medicationAssertions || []).filter(m => m.patientId === patient.id && ["CURRENT", "NEEDS_VERIFICATION"].includes(m.status)).map(m => m.originalWording || m.canonicalName).filter(Boolean))];
     const reports = (data()?.reports || []).filter(r => r.patientId === patient.id);
     const allergies = (patient.allergies || []).map(a => typeof a === "string" ? a : a.name || a.wording).filter(Boolean);
     return `
@@ -601,6 +601,7 @@
         <p class="subtle">Confirmed on ${formatDate(s.confirmedAt)} at ${formatTime(s.confirmedAt)}. This is patient-provided pre-consultation information for your doctor to review; it is not a diagnosis, prescription, or clinical assessment.</p>
 
         <div class="confirmed-summary-box">
+          ${s.error ? `<p role="alert">${esc(s.error)}</p>` : ""}
           <b>Confirmed Today's Concern:</b> <span class="tag ok" style="font-size:10px">PATIENT CONFIRMED</span>
           <p style="font-size:16px;color:var(--teal-deep,#0d6aaf);font-weight:700;margin:6px 0 14px">
             ${esc(summary.concern || summary.reason || "Not recorded")}
@@ -615,11 +616,13 @@
             <div class="kv"><b>Reported Product:</b><span>Not recorded</span></div>
           `}
           <div class="kv"><b>Allergies:</b><span>${esc(allergies.join(", ") || "No allergy record on file · confirm with doctor")}</span></div>
-          <div class="kv"><b>Reports:</b><span>${esc(reports.map(r => r.reportType || r.title).filter(Boolean).join(" · ") || "No reports recorded")}</span></div>
+          <div class="kv"><b>Reports:</b><span>${esc([...new Set(reports.map(r => r.reportType || r.title).filter(Boolean))].join(" · ") || "No reports recorded")}</span></div>
         </div>
 
         <div class="confirmed-actions" style="margin-top:20px">
-          <a href="#/patient/${patient.id}/dashboard" class="button secondary">Return to Meri Sehat Dashboard</a>
+          <button type="button" class="button" id="btn-edit-confirmed-intake">Edit intake</button>
+          <button type="button" class="button secondary" id="btn-new-intake-draft">Restart intake</button>
+          <a href="#/${api()?.session?.user?.role === "CAREGIVER" ? "caregiver" : "patient"}/${patient.id}/${api()?.session?.user?.role === "CAREGIVER" ? "active" : "dashboard"}" class="button secondary">Return to Meri Sehat Dashboard</a>
         </div>
       </div>
     `;
@@ -630,7 +633,7 @@
       <div class="modal-backdrop" id="assistance-modal-backdrop">
         <div class="assistance-modal-card">
           <div class="modal-header">
-            <h3>Civil Hospital Kangra · OPD Helpdesk</h3>
+            <h3>Kangra District Hospital · OPD Helpdesk</h3>
             <button type="button" class="modal-close-btn" id="btn-close-assistance">✕</button>
           </div>
           <div class="modal-body">
@@ -685,7 +688,7 @@
             <button type="button" class="modal-close-btn" id="btn-close-ocr">✕</button>
           </div>
           <div class="modal-body">
-            <p class="subtle">Document analyzed via backend OCR. Please confirm the details before adding to the clinical story.</p>
+            <p class="subtle">${s.ocrModal.ocrExtracted ? "Review the extracted details before adding them to your story." : "OCR unavailable. Enter the document details manually."}</p>
             <div class="ocr-details-box">
               <label>Document Title / Description
                 <input id="ocr-doc-title" class="clinical-input" value="${esc(ocr.title || 'Medical Document')}">
@@ -833,7 +836,7 @@
         if (client) {
           // Check if active conversation exists on backend
           const activeRes = await client.request("/preconsultation/active", { method: "GET" });
-          if (!s.startToken && activeRes && activeRes.conversation_id && activeRes.status !== "NOT_STARTED") {
+          if (activeRes && (activeRes.conversation_id || activeRes.status === "CONFIRMED") && activeRes.status !== "NOT_STARTED") {
             s.conversation_id = activeRes.conversation_id;
             s.status = activeRes.status;
             s.turns = activeRes.turns || [];
@@ -1070,14 +1073,18 @@
               body: JSON.stringify({ summary: s.summary })
             });
           } catch (submitErr) {
-            if (submitErr && submitErr.message && submitErr.message.includes("409")) {
-              const currentConv = await client.request("/preconsultation");
-              if (currentConv && currentConv.conversation_id) {
-                s.conversation_id = currentConv.conversation_id;
-                res = await client.request(`/preconsultation/${s.conversation_id}/submit`, {
-                  method: "POST",
-                  body: JSON.stringify({ summary: s.summary })
+            if (submitErr?.status === 409) {
+              const currentConv = await client.request("/preconsultation/active");
+              if (currentConv?.conversation_id || currentConv?.status === "CONFIRMED") {
+                Object.assign(s, {
+                  conversation_id: currentConv.conversation_id, status: currentConv.status,
+                  summary: currentConv.summary || {}, turns: currentConv.turns || [],
+                  current_question: currentConv.current_question, confirmedAt: currentConv.confirmedAt,
+                  isSending: false, error: "The intake changed in another tab. Review the latest version."
                 });
+                persistLocal(patient.id);
+                rerender();
+                return;
               } else {
                 throw submitErr;
               }
@@ -1451,7 +1458,7 @@
               sourceType: "MEDICAL_DOCUMENT",
               date: now().split("T")[0],
               confidence: "LOW",
-              clinicalSummary: "Document attached for clinical review (OCR service unavailable).",
+              clinicalSummary: "",
               rawText: "",
               ocrExtracted: false,
               unresolvedMed: null
@@ -1549,33 +1556,33 @@
       });
     });
 
+    root.querySelector("#btn-edit-confirmed-intake")?.addEventListener("click", () => {
+      s.status = "READY_FOR_REVIEW";
+      s.conversation_id = `conv-local-edit-${patient.id}`;
+      s.error = "";
+      rerender();
+    });
+
     // 9. Reset and New Draft
     async function resetIntake() {
       if (!confirm("Are you sure you want to reset this conversation and start over?")) return;
-      delete conversationState[patient.id];
-      const store = getLocalStore();
-      delete store.conversations[patient.id];
-      saveLocalStore(store);
-
-      const backendPre = data()?.preConsultations?.find(p => p.patientId === patient.id);
-      if (backendPre) {
-        backendPre.status = "DRAFT";
-        backendPre.confirmedAt = null;
-      }
 
       try {
         const client = api();
         if (client) {
           const startRes = await client.request("/preconsultation/start", {
             method: "POST",
-            body: JSON.stringify({ patient_id: patient.id })
+            body: JSON.stringify({ patient_id: patient.id, restart: true })
           });
           if (startRes && startRes.conversation_id) {
+            const records = data()?.preConsultations;
+            const index = records?.findIndex(p => p.patientId === patient.id) ?? -1;
+            if (index >= 0) records.splice(index, 1);
             conversationState[patient.id] = {
               conversation_id: startRes.conversation_id,
               status: startRes.status || "IN_PROGRESS",
-              current_question: shortQuestion(0),
-              turns: [{ id: "t-0", role: "assistant", question_id: "chief_concern", text: shortQuestion(0).question_text, timestamp: now() }],
+              current_question: startRes.current_question,
+              turns: startRes.turns || [],
               summary: {},
               confirmedAt: null,
               shortQuestionnaire: true,
@@ -1593,7 +1600,7 @@
           }
         }
       } catch (e) {
-        console.warn("Reset start failed:", e);
+        s.error = e.message;
       }
       rerender();
     }

@@ -1,0 +1,67 @@
+:root {
+  --ink: #17253b;
+  --muted: #52627a;
+  --line: #dce5ed;
+  --sutra-border: #dce5ed;
+  --sutra-navy: #17253b;
+  --sutra-brand: #244ac6;
+  --sutra-brand-teal: #0e7c66;
+  --sutra-warning: #945409;
+  color-scheme: light;
+}
+
+body, .app-shell, .main-shell { background: #fff; }
+.content { max-width: 1440px; width: 100%; margin-inline: auto; }
+.card, .sutra-visit-card, .sutra-metric-card, .table-wrap {
+  border-radius: 14px;
+  border-color: var(--line);
+  box-shadow: 0 2px 8px rgb(23 37 59 / 5%);
+}
+.nav-link.active { background: #e9f6f2; color: #096653; }
+.button { border-radius: 8px; }
+.button:disabled { opacity: .6; cursor: not-allowed; }
+:focus-visible { outline: 3px solid #5678eb; outline-offset: 3px; }
+.tag.ok { background: #e6f5ee; color: #08664f; }
+.tag.warn { background: #fff3d9; color: #844807; }
+.record-state { display: flex; flex-wrap: wrap; gap: 6px; }
+.table-wrap { max-width: 100%; overflow: auto; }
+.review-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-block: 16px; }
+.review-controls label { display: grid; gap: 6px; min-width: 0; }
+.review-controls select { max-width: 100%; min-height: 44px; }
+.review-controls [role="status"]:empty { display: none; }
+.sign-out { font-size: .8rem; padding: 6px 10px; white-space: nowrap; }
+#consultation-setup-modal { padding: 16px; overflow: auto; }
+#consultation-setup-modal .assistance-modal-card { max-height: calc(100dvh - 32px); overflow: auto; }
+#consultation-setup-modal .modal-close-btn { float: right; }
+
+@media (max-width: 760px) {
+  .app-shell { display: block; }
+  .app-shell .sidebar {
+    display: block !important;
+    position: static;
+    width: 100%;
+    height: auto;
+    padding: 10px 12px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .sidebar .brand, .sidebar .side-note, .sidebar .patient-profile-badge { display: none; }
+  .sidebar .nav-group { display: flex; overflow-x: auto; gap: 4px; }
+  .sidebar .nav-link { min-height: 44px; flex: 0 0 auto; white-space: nowrap; }
+  .app-shell .mobile-nav { display: none; }
+  .topbar { min-height: 56px; gap: 8px; }
+  .topbar .demo-badge { display: none; }
+  .page-head { flex-wrap: wrap; }
+  .content { padding: 16px 12px 32px; }
+  .card, .table-wrap { min-width: 0; }
+  .grid, .detail-layout, .split, .sutra-prep-visit-grid, .sutra-patient-split { grid-template-columns: minmax(0, 1fr); }
+  .sutra-metrics-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); }
+  .review-controls label, .review-controls .button { width: 100%; }
+  .topbar .crumbs { overflow-wrap: anywhere; }
+}
+
+@media (max-width: 760px) {
+  .sutra-metric-card, .sutra-metric-label, .sutra-metric-desc { min-width: 0; }
+  .sutra-metric-card { overflow-wrap: anywhere; }
+  .app-shell { padding-bottom: 0; }
+}

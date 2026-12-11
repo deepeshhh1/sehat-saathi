@@ -28,6 +28,8 @@
   let _sessionListener = null;
   let _last       = null;
   let _demoMode   = false;   // set from backend session/status responses
+  let _pollGeneration = 0;
+  let _inFlightGeneration = null;
   let _lastKey    = "";   // stringified "present+visit_id" — avoids needless re-renders
 
   // ── Helpers ──────────────────────────────────────────────────────────────
@@ -45,11 +47,17 @@
   async function _poll() {
     const api = _api();
     if (!api || !api.session?.token) return;   // not logged in — skip silently
+    const patientId = PATIENT_ID;
+    const generation = _pollGeneration;
+    if (_inFlightGeneration === generation) return;
+    _inFlightGeneration = generation;
     try {
       const status = await api.request(
-        `/presence/status?patient_id=${encodeURIComponent(PATIENT_ID)}`
+        `/presence/status?patient_id=${encodeURIComponent(patientId)}`
       );
-      console.log("[ AASPAS BRIDGE ] detector state received:", status);
+      if (generation !== _pollGeneration) return;
+      const countdown = document.querySelector("[data-presence-countdown]");
+      if (countdown) countdown.textContent = formatCountdown(status.expires_in_seconds);
       const oldStage = _last?.stage || (_last?.present ? "VERIFIED" : "WAITING");
       const newStage = status.stage || (status.present ? "VERIFIED" : "WAITING");
       if (oldStage !== newStage) {
@@ -66,6 +74,7 @@
         }
       }
     } catch (err) {
+      if (generation !== _pollGeneration) return;
       const isForbidden = err && (err.status === 403 || String(err).includes("403"));
       _last = {
         present: false,
@@ -87,6 +96,8 @@
         console.log("[ AASPAS BRIDGE ] event dispatched:", key);
         _listener?.(_last);
       }
+    } finally {
+      if (_inFlightGeneration === generation) _inFlightGeneration = null;
     }
   }
 
@@ -99,6 +110,11 @@
     _timer = setInterval(_poll, POLL_INTERVAL_MS);
   }
 
+  function formatCountdown(seconds) {
+    const remaining = Math.max(0, Math.ceil(seconds || 0));
+    return `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`;
+  }
+
   function onUpdate(fn) {
     _listener = fn;
   }
@@ -108,6 +124,7 @@
   }
 
   function stop() {
+    _pollGeneration++;
     if (_timer) {
       clearInterval(_timer);
       _timer = null;
@@ -127,6 +144,9 @@
   function _notifySession(session) {
     if (session && typeof session.demo_mode === "boolean") _demoMode = session.demo_mode;
     _doctorSession = session;
+    if (["ACTIVE", "INITIALIZING", "DEGRADED"].includes(session?.status) && !_heartbeatTimer) {
+      _heartbeatTimer = setInterval(heartbeatDoctorSession, HEARTBEAT_INTERVAL_MS);
+    }
     if (session && session.status === "INITIALIZING") {
       if (!_initPollTimer) {
         _initPollTimer = setInterval(async () => {
@@ -189,9 +209,6 @@
       }).then(resp => {
       _notifySession(resp);
 
-      // Start periodic heartbeat
-      if (_heartbeatTimer) clearInterval(_heartbeatTimer);
-      _heartbeatTimer = setInterval(heartbeatDoctorSession, HEARTBEAT_INTERVAL_MS);
 
       return resp;
     }).catch(err => {
@@ -205,7 +222,7 @@
 
   async function heartbeatDoctorSession() {
     const api = _api();
-    if (!api || !api.session?.token) return null;
+    if (!api || api.session?.user?.role !== "DOCTOR") return null;
     try {
       const resp = await api.request("/presence/session/heartbeat", { method: "POST" });
       _notifySession(resp);
@@ -324,6 +341,7 @@
   }
 
   function injectPresenceStatus(status) {
+    if (status.patient_id === PATIENT_ID) _pollGeneration++;
     _last = status;
     const key = _changeKey(status);
     _lastKey = key;
@@ -332,7 +350,12 @@
     }
   }
 
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && _heartbeatTimer) heartbeatDoctorSession();
+  });
+
   window.SehatSaathiPresenceStatus = Object.freeze({
+    formatCountdown,
     demoMode: () => _demoMode,
     start,
     stop,

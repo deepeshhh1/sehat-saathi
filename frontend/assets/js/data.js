@@ -42,7 +42,7 @@
   }));
 
   const patientSeeds = [
-    ["p-ramesh", "Deepesh Chauhan", "2006-03-12", "male", "Dharamshala", ["Type 2 diabetes", "Hypertension"]],
+    ["p-ramesh", "Ramesh Chandra", "2006-03-12", "male", "Dharamshala", ["Type 2 diabetes", "Hypertension"]],
     ["p-sunita", "Sunita Devi", "1984-08-23", "female", "Kangra", []], ["p-mohit", "Mohit Thakur", "1995-01-14", "male", "Palampur", []],
     ["p-anita", "Anita Kumari", "1976-06-02", "female", "Mandi", ["Hypothyroidism"]], ["p-dev", "Dev Raj", "1957-12-19", "male", "Shimla", ["Hypertension"]],
     ["p-rekha", "Rekha Sharma", "1991-10-12", "female", "Una", []], ["p-harish", "Harish Verma", "1971-02-07", "male", "Bilaspur", ["Type 2 diabetes"]],
@@ -63,7 +63,7 @@
   }));
 
   const caregivers = [
-    { id: "c-suresh", name: "Suresh Chauhan", relationship: "Father", patientIds: ["p-ramesh"], access: "caregiver" },
+    { id: "c-suresh", name: "Tirthraj", relationship: "Father", patientIds: ["p-ramesh"], access: "caregiver" },
     { id: "c-pooja", name: "Pooja Kapoor", relationship: "Mother", patientIds: ["p-isha"], access: "guardian" },
     { id: "c-raghav", name: "Raghav Sharma", relationship: "Grandson", patientIds: ["p-pushpa", "p-lalita"], access: "caregiver" }
   ].map(item => ({ ...item, demoLabel: DEMO }));
@@ -83,13 +83,13 @@
   ];
 
   const reports = [
-    { id: "r-ramesh-2022-diabetes", patientId: "p-ramesh", sourceId: "src-ramesh-2022-diabetes", reportType: "Laboratory", facility: "Civil Hospital Kangra Lab", reportId: "SYN-CHK-220818-011", date: "2022-08-18", observations: [{ test: "HbA1c", value: "8.2", unit: "%", referenceRange: "4.0–5.6", indication: "ABNORMAL_FLAG_FROM_SOURCE", extractionStatus: "VERIFIED", verificationStatus: "DOCTOR_VERIFIED" }], originalAvailable: true, demoLabel: DEMO },
-    { id: "r-ramesh-2024-renal", patientId: "p-ramesh", sourceId: "src-ramesh-2024-renal", reportType: "Renal Function Panel", facility: "Civil Hospital Kangra Lab", reportId: "SYN-CHK-240221-014", date: "2024-02-21", observations: [{ test: "Serum creatinine", value: "1.4", unit: "mg/dL", referenceRange: "0.7–1.3", indication: "ABNORMAL_FLAG_FROM_SOURCE", extractionStatus: "VERIFIED", verificationStatus: "DOCTOR_VERIFIED" }, { test: "eGFR", value: "61", unit: "mL/min/1.73m²", referenceRange: ">90", indication: "ABNORMAL_FLAG_FROM_SOURCE", extractionStatus: "VERIFIED", verificationStatus: "DOCTOR_VERIFIED" }], originalAvailable: true, demoLabel: DEMO },
-    { id: "r-ramesh-2025-renal", patientId: "p-ramesh", sourceId: "src-ramesh-2025-renal", reportType: "Renal Function Panel", facility: "Civil Hospital Kangra Lab", reportId: "SYN-CHK-250114-018", date: "2025-01-14", observations: [{ test: "Serum creatinine", value: "1.6", unit: "mg/dL", referenceRange: "0.7–1.3", indication: "ABNORMAL_FLAG_FROM_SOURCE", extractionStatus: "VERIFIED", verificationStatus: "DOCTOR_VERIFIED" }, { test: "eGFR", value: "54", unit: "mL/min/1.73m²", referenceRange: ">90", indication: "ABNORMAL_FLAG_FROM_SOURCE", extractionStatus: "VERIFIED", verificationStatus: "DOCTOR_VERIFIED" }], originalAvailable: true, demoLabel: DEMO },
+    { id: "r-ramesh-2022-diabetes", patientId: "p-ramesh", sourceId: "src-ramesh-2022-diabetes", reportType: "Laboratory", facility: "Kangra District Hospital Lab", reportId: "SYN-CHK-220818-011", date: "2022-08-18", observations: [{ test: "HbA1c", value: "8.2", unit: "%", referenceRange: "4.0–5.6", indication: "ABNORMAL_FLAG_FROM_SOURCE", extractionStatus: "VERIFIED", verificationStatus: "DOCTOR_VERIFIED" }], originalAvailable: true, demoLabel: DEMO },
+    { id: "r-ramesh-2024-renal", patientId: "p-ramesh", sourceId: "src-ramesh-2024-renal", reportType: "Renal Function Panel", facility: "Kangra District Hospital Lab", reportId: "SYN-CHK-240221-014", date: "2024-02-21", observations: [{ test: "Serum creatinine", value: "1.4", unit: "mg/dL", referenceRange: "0.7–1.3", indication: "ABNORMAL_FLAG_FROM_SOURCE", extractionStatus: "VERIFIED", verificationStatus: "DOCTOR_VERIFIED" }, { test: "eGFR", value: "61", unit: "mL/min/1.73m²", referenceRange: ">90", indication: "ABNORMAL_FLAG_FROM_SOURCE", extractionStatus: "VERIFIED", verificationStatus: "DOCTOR_VERIFIED" }], originalAvailable: true, demoLabel: DEMO },
+    { id: "r-ramesh-2025-renal", patientId: "p-ramesh", sourceId: "src-ramesh-2025-renal", reportType: "Renal Function Panel", facility: "Kangra District Hospital Lab", reportId: "SYN-CHK-250114-018", date: "2025-01-14", observations: [{ test: "Serum creatinine", value: "1.6", unit: "mg/dL", referenceRange: "0.7–1.3", indication: "ABNORMAL_FLAG_FROM_SOURCE", extractionStatus: "VERIFIED", verificationStatus: "DOCTOR_VERIFIED" }, { test: "eGFR", value: "54", unit: "mL/min/1.73m²", referenceRange: ">90", indication: "ABNORMAL_FLAG_FROM_SOURCE", extractionStatus: "VERIFIED", verificationStatus: "DOCTOR_VERIFIED" }], originalAvailable: true, demoLabel: DEMO },
     { id: "r-ramesh-a1c", patientId: "p-ramesh", sourceId: "src-ramesh-a1c", reportType: "Laboratory", facility: "Kangra District Hospital Lab", reportId: "SYN-KDH-260828-021", date: "2026-08-28", observations: [{ test: "HbA1c", value: "7.4", unit: "%", referenceRange: "4.0–5.6", indication: "ABNORMAL_FLAG_FROM_SOURCE", extractionStatus: "EXTRACTED", verificationStatus: "NEEDS_VERIFICATION" }], originalAvailable: true, demoLabel: DEMO },
     { id: "r-ramesh-renal", patientId: "p-ramesh", sourceId: "src-ramesh-labs-2026-06", reportType: "Laboratory", facility: "Kangra District Hospital Lab", reportId: "SYN-KDH-260828-022", date: "2026-08-28", observations: [{ test: "Serum creatinine", value: "0.9", unit: "mg/dL", referenceRange: "0.7–1.3", indication: "NORMAL_FLAG_FROM_SOURCE", extractionStatus: "VERIFIED", verificationStatus: "DOCTOR_VERIFIED" }], originalAvailable: true, demoLabel: DEMO },
     { id: "r-ramesh-lipids", patientId: "p-ramesh", sourceId: "src-ramesh-labs-2026-06", reportType: "Laboratory", facility: "Kangra District Hospital Lab", reportId: "SYN-KDH-260828-023", date: "2026-08-28", observations: [{ test: "LDL cholesterol", value: "118", unit: "mg/dL", referenceRange: "Source range retained in original", indication: "UNKNOWN", extractionStatus: "EXTRACTED", verificationStatus: "NEEDS_VERIFICATION" }], originalAvailable: true, demoLabel: DEMO },
-    { id: "r-ramesh-ecg", patientId: "p-ramesh", sourceId: "src-ramesh-ecg-2026-03", reportType: "Investigation", facility: "Civil Hospital Kangra", reportId: "SYN-CHK-260612-053", date: "2026-06-12", observations: [{ test: "ECG", value: "Normal tracing on file", unit: "", referenceRange: "Normal sinus rhythm", indication: "NORMAL_FLAG_FROM_SOURCE", extractionStatus: "EXTRACTED", verificationStatus: "NEEDS_VERIFICATION" }], originalAvailable: true, demoLabel: DEMO }
+    { id: "r-ramesh-ecg", patientId: "p-ramesh", sourceId: "src-ramesh-ecg-2026-03", reportType: "Investigation", facility: "Kangra District Hospital", reportId: "SYN-CHK-260612-053", date: "2026-06-12", observations: [{ test: "ECG", value: "Normal tracing on file", unit: "", referenceRange: "Normal sinus rhythm", indication: "NORMAL_FLAG_FROM_SOURCE", extractionStatus: "EXTRACTED", verificationStatus: "NEEDS_VERIFICATION" }], originalAvailable: true, demoLabel: DEMO }
   ];
   const genericReportTests = ["Complete blood count", "Blood glucose", "Thyroid profile", "Lipid profile", "Urine routine", "Chest X-ray"];
   patients.filter(p => p.id !== "p-ramesh").forEach((patient, patientIndex) => {
@@ -181,7 +181,7 @@
   });
 
   const patientPresentation = Object.freeze({
-    "p-ramesh": Object.freeze({ name: "Deepesh Chauhan", age: 20, dob: "2006-03-12", uhid: "10482", token: "GM-18" })
+    "p-ramesh": Object.freeze({ name: "Ramesh Chandra", age: 20, dob: "2006-03-12", uhid: "10482", token: "GM-18" })
   });
 
   function getPatientPresentation(patientId) {

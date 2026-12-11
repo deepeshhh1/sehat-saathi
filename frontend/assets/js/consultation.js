@@ -14,6 +14,7 @@
   const Prescription = () => window.SehatSaathiPrescription;
   const Consultation = () => window.SehatSaathiConsultation;
 
+  const recordLabel = value => String(value || "Not recorded").replaceAll("_", " ").toLowerCase().replace(/^./, c => c.toUpperCase());
   const esc = v => String(v ?? "").replace(/[&<>"]/g, c => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"
   }[c]));
@@ -39,33 +40,13 @@
   }
 
   function readPresenceStatusSync(patientId) {
-    if (presenceStateCache[patientId]) return presenceStateCache[patientId];
     const PS = window.SehatSaathiPresenceStatus;
     const last = PS ? PS.last() : null;
     if (last && (last.patient_id === patientId || (!last.patient_id && patientId === "p-ramesh"))) {
       presenceStateCache[patientId] = last;
       return last;
     }
-    return null;
-  }
-
-  async function performIdentityConfirmation(patientId, uhid) {
-    const p = getPatient(patientId);
-    const effectiveUhid = uhid || (p && p.uhid) || "10482";
-    const res = await API.request("/presence/identity/confirm", {
-      method: "POST",
-      body: JSON.stringify({
-        patient_id: patientId,
-        method: "IN_PERSON_UHID_MATCH",
-        document_type: "UHID",
-        document_number: effectiveUhid
-      })
-    });
-    await getPresenceStatus(patientId);
-    if (window.SehatSaathiPresenceStatus) {
-      window.SehatSaathiPresenceStatus.start(patientId);
-    }
-    return res;
+    return presenceStateCache[patientId] || null;
   }
 
   function focusConsultationArea(stepKey, root = document.getElementById("main-content")) {
@@ -501,8 +482,8 @@
     try {
       return new Intl.DateTimeFormat("en-IN", {
         day: "numeric", month: "short", year: "numeric",
-        hour: "2-digit", minute: "2-digit"
-      }).format(new Date(isoStr));
+        hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata"
+      }).format(new Date(/T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(isoStr) || !isoStr.includes("T") ? isoStr : isoStr + "Z"));
     } catch {
       return isoStr;
     }
@@ -710,7 +691,16 @@
     const presence = readPresenceStatusSync(patient.id);
     const isDevicePresent = !!(presence && presence.present);
     const isIdentityConfirmed = !!(presence && (presence.trust_state === "PATIENT_IDENTITY_CONFIRMED" || presence.dimensions?.patient_identity?.state === "PATIENT_IDENTITY_CONFIRMED"));
-    const consultationProgress = `<nav class="consultation-progress" aria-label="Consultation progress"><span class="is-complete">✓ Review story</span><span class="${hasAssessment ? "is-complete" : "is-current"}">${hasAssessment ? "✓" : "●"} Document assessment</span><span class="${isIdentityConfirmed ? "is-complete" : "is-current"}">${isIdentityConfirmed ? "✓" : "●"} Identity assurance</span><span class="${isReadyToFinalize && isIdentityConfirmed ? "is-current" : ""}">${isReadyToFinalize && isIdentityConfirmed ? "●" : "○"} Doctor attestation</span></nav>`;
+    const steps = [
+      ["Review story", true],
+      ["Identity assurance", isIdentityConfirmed],
+      ["Document assessment", hasAssessment],
+      ["Doctor attestation", isCompleted]
+    ];
+    const currentStep = steps.findIndex(([, complete]) => !complete);
+    const consultationProgress = `<nav class="consultation-progress" aria-label="Consultation progress">${steps.map(([label, complete], index) =>
+      `<span class="${complete ? "is-complete" : index === currentStep ? "is-current" : ""}" ${index === currentStep ? 'aria-current="step"' : ""}>${complete ? "✓" : index === currentStep ? "●" : "○"} ${label}</span>`
+    ).join("")}</nav>`;
 
     // Detect recording status from session state
     const isRecordingMode = (sessionStorage.getItem("ss-consultation-recording-" + patient.id) === "recording");
@@ -850,7 +840,7 @@
               </div>
               <div>
                 <h4>Medicines on record</h4>
-                ${(D()?.medicationAssertions||[]).filter(m=>m.patientId===patient.id && ["CURRENT","NEEDS_VERIFICATION","PATIENT_REPORTED"].includes(m.status)).map(m=>`<div class="list-row"><span><b>${esc(m.originalWording||m.canonicalName||"Medicine")}</b><small class="meta">${esc(m.verificationStatus||m.status)}</small></span><span class="tag neutral">System structured</span></div>`).join("")||`<p class="subtle">No current medicine recorded.</p>`}
+                ${[...new Map((D()?.medicationAssertions||[]).filter(m=>m.patientId===patient.id && ["CURRENT","NEEDS_VERIFICATION","PATIENT_REPORTED"].includes(m.status)).map(m=>[(m.canonicalName || m.originalWording).toLowerCase(),m])).values()].map(m=>`<div class="list-row"><span><b>${esc(m.originalWording||m.canonicalName||"Medicine")}</b><small class="meta">${esc(recordLabel(m.verificationStatus||m.status))}</small></span><span class="tag neutral">System structured</span></div>`).join("")||`<p class="subtle">No current medicine recorded.</p>`}
                 <h4>Recent vitals &amp; reports</h4>
                 ${vitals.slice(0,2).map(v=>`<div class="list-row"><span>${esc(v.type)}: <b>${esc(v.value)} ${esc(v.unit||"")}</b></span><span class="tag neutral">System structured</span></div>`).join("")}
                 ${reports.slice(0,2).map(r=>`<div class="list-row"><span>${esc(r.observations?.[0]?.test||r.reportType)}</span><span class="tag neutral">System structured</span></div>`).join("")}
@@ -1226,7 +1216,7 @@
                 </div>
               </div>
               <div class="clinical-rx-submit-wrap">
-                <button type="submit" class="button">+ Add Prescription Item</button>
+                <button type="submit" class="button" disabled>+ Add Prescription Item</button>
               </div>
             </form>
           ` : ''}
@@ -2297,7 +2287,7 @@
           rerender();
         } catch (err) {
           ocr.scanning = false;
-          ocr.error = err.message || "Failed to extract text from document.";
+          ocr.error = err.status === 503 ? "OCR unavailable. Enter the report details manually in Clinical Findings." : "Could not read this document. You can enter the details manually.";
           rerender();
         }
       };
@@ -2535,7 +2525,7 @@
         const origText = b.textContent;
         b.textContent = "Confirming Identity...";
         try {
-          await performIdentityConfirmation(patient.id, pInfo.uhid);
+          await window.confirmPatientIdentity(patient.id, "IN_PERSON_UHID_MATCH", pInfo.uhid, b);
           rerender();
           const activeModal = document.getElementById("continuous-finalize-modal");
           if (activeModal && b.hasAttribute("data-modal-confirm-identity")) {
@@ -2608,7 +2598,7 @@
           const doConfirm = confirm(`Patient Physical Identity Check Required:\n\nIndependent in-person patient physical identity assurance must be confirmed via registered UHID (${pInfo.uhid || "10482"}) before finalizing and sealing protected clinical records.\n\nClick OK to confirm patient physical identity in person now and finalize.`);
           if (doConfirm) {
             try {
-              await performIdentityConfirmation(patient.id, pInfo.uhid);
+              await window.confirmPatientIdentity(patient.id, "IN_PERSON_UHID_MATCH", pInfo.uhid, b);
               const active = getActiveConsultation(patient.id);
               await API.request(`/consultations/${active.id}/finalize`, {
                 method: "POST", body: JSON.stringify({attested:true})
@@ -2673,7 +2663,7 @@
           const doConfirm = confirm(`Patient Physical Identity Check Required:\n\nIndependent in-person patient physical identity assurance must be confirmed via registered UHID (${pInfo.uhid || "10482"}) before finalizing and sealing protected clinical records.\n\nClick OK to confirm patient physical identity in person now and finalize.`);
           if (doConfirm) {
             try {
-              await performIdentityConfirmation(patient.id, pInfo.uhid);
+              await window.confirmPatientIdentity(patient.id, "IN_PERSON_UHID_MATCH", pInfo.uhid, b);
               const active = getActiveConsultation(patient.id);
               await API.request(`/consultations/${active.id}/finalize`, {
                 method: "POST", body: JSON.stringify({attested:true})

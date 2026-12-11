@@ -9,7 +9,18 @@ backend/.env configures optional AI. AI_PROVIDER=local generates a deterministic
 All local demo accounts use SehatSaathi2026!:
 
 - doctor@sehatsaathi.demo
-- ramesh@sehatsaathi.demo (visible Deepesh Chauhan; internal p-ramesh retained)
+- ramesh@sehatsaathi.demo (visible Ramesh Chandra; internal p-ramesh retained)
 - caregiver@sehatsaathi.demo
 
 Root tools/test_all.py runs isolated fresh-database regressions. Synthetic PCM tests never open sound streams. See ../docs/DELIVERY.md for acceptance limits and ../artifacts/reports/test-results.json for actual results.
+
+### Hosted demo database
+
+Set `SEHAT_SAATHI_DATABASE_URL` on the Vercel project to a PostgreSQL connection
+string using a direct connection or Supabase's session pooler. Set the same
+`SEHAT_SAATHI_SECRET_KEY` across instances. The application creates the schema and
+inserts missing synthetic records at startup under a PostgreSQL advisory lock.
+It preserves existing intake, consent, consultations, and check-ins. Without a
+database URL, the hosted demo uses instance-local SQLite under `/tmp`.
+
+Running `python backend/seed.py` explicitly resets the demo workflow data.
