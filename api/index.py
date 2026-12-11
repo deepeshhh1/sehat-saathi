@@ -25,8 +25,8 @@ def bootstrap_lock():
             connection.execute(text("SELECT pg_advisory_unlock(613500721)"))
 
 
-with bootstrap_lock():
-    from backend.app.main import app  # noqa: E402,F401
-    from backend.seed import run as seed  # noqa: E402
+from backend.app.main import app  # noqa: E402,F401
+from backend.seed import run as seed  # noqa: E402
 
+with bootstrap_lock():
     seed()
