@@ -1,14 +1,27 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import SQLAlchemyError
 from .database import Base, engine
 from .routers import router
 from .config import get_settings
 
-# Fixed key shared with api/index.py's bootstrap lock so schema creation,
-# upgrades, and seeding never run concurrently across serverless instances.
+# Fixed key for the single transaction-scoped bootstrap lock. Only
+# pg_advisory_xact_lock is used anywhere: session-level advisory locks are
+# unsafe behind Supabase's transaction pooler (pgbouncer), where a lock can
+# be orphaned on a pooled server connection and hang cold starts.
 _BOOTSTRAP_LOCK_KEY = 613500721
+# Columns added by the upgrade helpers below; used by the lock-free
+# "schema already current" fast path on warm databases.
+_UPGRADE_COLUMNS = {
+    "ai_drafts": {"provider", "model", "prompt_version", "status", "reviewed_content", "reviewed_at", "reviewed_by", "updated_at"},
+    "prescriptions": {"clinical_assessment", "investigations", "doctor_instructions", "finalized_at"},
+    "prescription_items": {"strength", "route", "quantity"},
+    "consultations": {"structured_notes", "confirmed_clinical_summary", "recording_transcript", "completed_at"},
+    "patients": {"presence_secret"},
+    "presence_verifications": {"identity_status", "identity_method", "identity_confirmed_at", "identity_verifier", "identity_reference"},
+    "payment_intents": {"amount_other", "other_description", "stage", "signature", "expires_at"},
+}
 def _upgrade_ai_drafts(connection):
     columns={x["name"] for x in inspect(connection).get_columns("ai_drafts")}
     additions={"provider":"TEXT DEFAULT 'local'","model":"TEXT DEFAULT 'deterministic-local-v1'","prompt_version":"TEXT DEFAULT 'v1'","status":"TEXT DEFAULT 'GENERATED'","reviewed_content":"TEXT","reviewed_at":"DATETIME","reviewed_by":"TEXT","updated_at":"DATETIME"}
@@ -97,34 +110,94 @@ def _upgrade_payment_intents(connection):
                 if name not in cols:
                     connection.execute(text(f"ALTER TABLE payment_intents ADD COLUMN {name} {definition}"))
 
+def _run_upgrades(connection):
+    _upgrade_ai_drafts(connection)
+    _upgrade_prescriptions(connection)
+    _upgrade_consultations(connection)
+    _upgrade_presence(connection)
+    _upgrade_payment_intents(connection)
+
+def _core_tables_exist():
+    try:
+        existing = set(inspect(engine).get_table_names())
+    except SQLAlchemyError:
+        return False
+    return set(Base.metadata.tables).issubset(existing)
+
+def _schema_current():
+    # Lock-free fast path: schema + upgrade columns already in place, so a
+    # cold start needs no DDL and no advisory lock at all.
+    try:
+        inspector = inspect(engine)
+        if not set(Base.metadata.tables).issubset(set(inspector.get_table_names())):
+            return False
+        for table, columns in _UPGRADE_COLUMNS.items():
+            if not columns.issubset({c["name"] for c in inspector.get_columns(table)}):
+                return False
+        return True
+    except SQLAlchemyError:
+        return False
+
+def _try_bootstrap_lock(connection):
+    # Bounded wait: at most ~5s (20 x 250ms), never an unbounded block.
+    for attempt in range(21):
+        locked = connection.execute(
+            text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": _BOOTSTRAP_LOCK_KEY}
+        ).scalar()
+        if locked:
+            return True
+        if attempt < 20:
+            connection.execute(text("SELECT pg_sleep(0.25)"))
+    return False
+
 def _bootstrap_schema():
-    # On Postgres, serialize schema creation across serverless instances with
-    # a transaction-scoped advisory lock; concurrent CREATE TABLE calls race
-    # on pg_type and crash cold starts with UniqueViolation otherwise.
-    if engine.dialect.name == "postgresql":
-        with engine.begin() as connection:
-            connection.execute(text(f"SELECT pg_advisory_xact_lock({_BOOTSTRAP_LOCK_KEY})"))
-            try:
-                Base.metadata.create_all(bind=connection)
-            except IntegrityError:
-                # Schema appeared concurrently; roll back and retry once now
-                # that the objects exist (create_all is checkfirst/idempotent).
-                connection.rollback()
-                connection.execute(text(f"SELECT pg_advisory_xact_lock({_BOOTSTRAP_LOCK_KEY})"))
-                Base.metadata.create_all(bind=connection)
-            _upgrade_ai_drafts(connection)
-            _upgrade_prescriptions(connection)
-            _upgrade_consultations(connection)
-            _upgrade_presence(connection)
-            _upgrade_payment_intents(connection)
-    else:
+    if engine.dialect.name != "postgresql":
         Base.metadata.create_all(bind=engine)
         with engine.begin() as connection:
-            _upgrade_ai_drafts(connection)
-            _upgrade_prescriptions(connection)
-            _upgrade_consultations(connection)
-            _upgrade_presence(connection)
-            _upgrade_payment_intents(connection)
+            _run_upgrades(connection)
+        return
+    if _schema_current():
+        return
+    locked = False
+    try:
+        with engine.begin() as connection:
+            # Hard bounds so startup can never hang: no statement or lock
+            # wait inside this transaction may exceed these limits.
+            connection.execute(text("SET LOCAL statement_timeout = '10s'"))
+            connection.execute(text("SET LOCAL lock_timeout = '5s'"))
+            locked = _try_bootstrap_lock(connection)
+            if locked:
+                Base.metadata.create_all(bind=connection)
+                _run_upgrades(connection)
+    except SQLAlchemyError:
+        # Another instance may have finished the bootstrap concurrently;
+        # only fail startup if the schema genuinely is not there.
+        if _schema_current() or _core_tables_exist():
+            return
+        raise
+    if locked:
+        return
+    # Another instance holds the lock and is bootstrapping; wait briefly
+    # for its commit instead of queueing behind it.
+    import time
+    for _ in range(20):
+        if _schema_current():
+            return
+        time.sleep(0.25)
+    # Last resort: one blocking attempt, still bounded by the timeouts.
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("SET LOCAL statement_timeout = '10s'"))
+            connection.execute(text("SET LOCAL lock_timeout = '5s'"))
+            connection.execute(
+                text("SELECT pg_advisory_xact_lock(:key)"), {"key": _BOOTSTRAP_LOCK_KEY}
+            )
+            Base.metadata.create_all(bind=connection)
+            _run_upgrades(connection)
+    except SQLAlchemyError:
+        if _schema_current() or _core_tables_exist():
+            return
+        raise
 
 _bootstrap_schema()
 get_settings() # Fail fast for malformed local configuration before providers are selected.

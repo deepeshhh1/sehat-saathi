@@ -17,7 +17,7 @@ else:
     # (DuplicatePreparedStatement). Disable them and let the pooler own
     # connection pooling instead of SQLAlchemy.
     engine = create_engine(DATABASE_URL, pool_pre_ping=True, poolclass=NullPool,
-                           connect_args={"prepare_threshold": None})
+                           connect_args={"prepare_threshold": None, "connect_timeout": 5})
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
 class Base(DeclarativeBase):
