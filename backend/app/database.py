@@ -2,7 +2,6 @@ from pathlib import Path
 import os
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
-from sqlalchemy.pool import NullPool
 
 ROOT = Path(__file__).resolve().parents[2]
 DATABASE_URL = os.environ.get("SEHAT_SAATHI_DATABASE_URL") or f"sqlite:///{ROOT / 'backend' / 'sehat_saathi.db'}"
@@ -14,9 +13,13 @@ if DATABASE_URL.startswith("sqlite:"):
 else:
     # Production runs behind Supabase's transaction pooler (pgbouncer), which
     # cannot support psycopg prepared statements across pooled connections
-    # (DuplicatePreparedStatement). Disable them and let the pooler own
-    # connection pooling instead of SQLAlchemy.
-    engine = create_engine(DATABASE_URL, pool_pre_ping=True, poolclass=NullPool,
+    # (DuplicatePreparedStatement). Disable them. A small SQLAlchemy pool
+    # reuses connections inside warm serverless instances so requests do
+    # not pay TCP+TLS+pooler-auth setup every time; all session state is
+    # transaction-scoped (SET LOCAL), so reuse across pooled server
+    # connections is safe.
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True, pool_size=3,
+                           max_overflow=2, pool_recycle=240,
                            connect_args={"prepare_threshold": None, "connect_timeout": 5})
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 

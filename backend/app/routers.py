@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from .auth import current_user, issue, require_roles, verify_password
+from .auth import current_user, issue, require_roles, verify_and_update_password, verify_password
 from .database import get_db
 from .models import (
     AIDraft, Appointment, Consultation, ConsultationAuditEvent, Doctor, Hospital,
@@ -349,7 +349,12 @@ def ai_config_status(user=Depends(current_user)):
 @router.post("/auth/login")
 def login(body:LoginRequest, db:Session=Depends(get_db)):
     user=db.scalar(select(User).where(User.email==body.email.lower()))
-    if not user or not verify_password(body.password,user.password_hash): raise HTTPException(status_code=401,detail="Invalid email or password")
+    if not user: raise HTTPException(status_code=401,detail="Invalid email or password")
+    verified, upgraded_hash = verify_and_update_password(body.password, user.password_hash)
+    if not verified: raise HTTPException(status_code=401,detail="Invalid email or password")
+    if upgraded_hash:
+        user.password_hash = upgraded_hash
+        db.commit()
     return {"access_token":issue(user),"token_type":"bearer","user":user_dict(user)}
 @router.post("/auth/logout")
 def logout(user=Depends(current_user)): return {"status":"ok"} # JWT is discarded client-side; server still validates expiry.

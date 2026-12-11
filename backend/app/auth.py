@@ -12,9 +12,14 @@ from .models import User
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
 SECRET = os.getenv("SEHAT_SAATHI_SECRET_KEY", "local-development-only-change-me")
-ALGORITHM = "HS256"; bearer = HTTPBearer(auto_error=False); passwords = CryptContext(schemes=["bcrypt"], deprecated="auto")
+ALGORITHM = "HS256"; bearer = HTTPBearer(auto_error=False)
+# Cost 10 keeps login responsive on CPU-throttled serverless instances;
+# existing cost-12 hashes are transparently upgraded on next login via
+# verify_and_update_password below.
+passwords = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds=10)
 def hash_password(value): return passwords.hash(value)
 def verify_password(value, hashed): return passwords.verify(value, hashed)
+def verify_and_update_password(value, hashed): return passwords.verify_and_update(value, hashed)
 def issue(user): return jwt.encode({"sub":user.id,"role":user.role,"exp":datetime.now(timezone.utc)+timedelta(hours=8)}, SECRET, algorithm=ALGORITHM)
 def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)):
     if not credentials: raise HTTPException(status_code=401, detail="Authentication required")
