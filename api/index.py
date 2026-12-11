@@ -16,13 +16,20 @@ def bootstrap_lock():
     if engine.dialect.name != "postgresql":
         yield
         return
-    # Serialize schema creation and initial seeding across cold starts.
-    with engine.connect() as connection:
-        connection.execute(text("SELECT pg_advisory_lock(613500721)"))
-        try:
-            yield
-        finally:
-            connection.execute(text("SELECT pg_advisory_unlock(613500721)"))
+    # Serialize initial seeding across cold starts. The open transaction pins
+    # one pooled server connection for the whole lock window — required with
+    # transaction pooling, where a bare session lock could be orphaned when
+    # the server connection returns to the pool between statements. The key
+    # matches backend.app.main's schema bootstrap lock.
+    connection = engine.connect()
+    transaction = connection.begin()
+    connection.execute(text("SELECT pg_advisory_lock(613500721)"))
+    try:
+        yield
+    finally:
+        connection.execute(text("SELECT pg_advisory_unlock(613500721)"))
+        transaction.commit()
+        connection.close()
 
 
 from backend.app.main import app  # noqa: E402,F401
