@@ -1,5 +1,6 @@
 import base64
 import os
+import re
 from datetime import datetime, timedelta
 import hashlib
 import hmac
@@ -112,8 +113,14 @@ def _presence_stage_read(db: Session, patient_id: str, doctor_id: str | None = N
     entry = db.scalar(query.order_by(PresenceStage.expires_at.desc()))
     return entry.stage if entry else "WAITING"
 
-def _presence_read(patient_id: str, db: Session, doctor_id: str | None = None) -> dict | None:
-    """Return an unexpired persistent arrival authorization, never stale memory or disconnected session."""
+def _presence_read(patient_id: str, db: Session, doctor_id: str | None = None, require_active_session: bool = True) -> dict | None:
+    """Return an unexpired persistent arrival authorization, never stale memory or disconnected session.
+
+    require_active_session=False is the patient-facing read: a verified,
+    unexpired arrival stays visible to the patient even after the doctor
+    terminal's heartbeat stops (session restarts already expire stale
+    verifications, so this cannot resurrect an old arrival).
+    """
     query = select(PresenceVerification).where(
         PresenceVerification.patient_id == patient_id,
         PresenceVerification.status == "VERIFIED",
@@ -133,7 +140,7 @@ def _presence_read(patient_id: str, db: Session, doctor_id: str | None = None) -
     if not entry:
         return None
     # If doctor_id wasn't passed initially, still verify against the entry's doctor session
-    if not doctor_id and entry.doctor_id:
+    if require_active_session and not doctor_id and entry.doctor_id:
         doc_session = _get_doctor_session(entry.doctor_id, db)
         if doc_session["status"] != "ACTIVE":
             return None
@@ -917,6 +924,37 @@ def complete(consultation_id:str,db:Session=Depends(get_db),user=Depends(require
 @router.get("/consultations/{consultation_id}/audit")
 def consult_audit(consultation_id:str,db:Session=Depends(get_db),user=Depends(require_roles("DOCTOR"))):
     x=_require_record(db,Consultation,consultation_id);authorize_patient(db,user,x.patient_id);return [{"type":a.event_type,"at":a.created_at.isoformat(),"patientId":a.patient_id,"doctorId":x.doctor_id,"metadata":a.payload} for a in db.scalars(select(ConsultationAuditEvent).where(ConsultationAuditEvent.consultation_id==consultation_id)).all()]
+def _medication_item_key(medicine, strength="", dose=""):
+    # Mirrors the frontend's medicationIdentity/extractNormalizedStrength so
+    # "Metformin 500 mg" and "Metformin" + strength "500mg" dedupe together.
+    identity = re.sub(r"[^a-z0-9]+", "", re.sub(
+        r"\b(tablet|tablets|tab|tabs|capsule|capsules|cap|caps)\b", " ",
+        re.sub(r"\b\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|%)\b", " ", str(medicine or "").lower())))
+    normalized_strength = ""
+    for value in (strength, dose, medicine):
+        match = re.search(r"\b\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|%)\b", str(value or ""), re.I)
+        if match:
+            normalized_strength = re.sub(r"\s+", "", match.group(0).lower())
+            break
+    return (identity, normalized_strength)
+
+def _dedupe_prescription_items(db, prescription):
+    # Self-heal drafts that accumulated duplicate medicine rows from
+    # concurrent prefill paths; keep the earliest row per medicine+strength.
+    if prescription.status != "DRAFT":
+        return
+    seen = set()
+    removed = False
+    for item in db.scalars(select(PrescriptionItem).where(PrescriptionItem.prescription_id == prescription.id)).all():
+        key = _medication_item_key(item.medicine, getattr(item, "strength", ""), getattr(item, "dose", ""))
+        if key[0] and key in seen:
+            db.delete(item)
+            removed = True
+        else:
+            seen.add(key)
+    if removed:
+        db.commit()
+
 @router.post("/consultations/{consultation_id}/prescription")
 def prescription(consultation_id:str,db:Session=Depends(get_db),user=Depends(require_roles("DOCTOR"))):
     c=db.get(Consultation,consultation_id)
@@ -930,6 +968,7 @@ def prescription(consultation_id:str,db:Session=Depends(get_db),user=Depends(req
         except IntegrityError:
             db.rollback()
             x=db.scalar(select(Prescription).where(Prescription.consultation_id==consultation_id))
+    _dedupe_prescription_items(db, x)
     return prescription_dict(db,x)
 @router.get("/consultations/{consultation_id}/prescription")
 def get_consultation_prescription(consultation_id:str,db:Session=Depends(get_db),user=Depends(current_user)):
@@ -962,6 +1001,13 @@ def update_prescription_draft(prescription_id:str,body:PrescriptionDraftRequest,
 def prescription_item(prescription_id:str,body:PrescriptionItemRequest,db:Session=Depends(get_db),user=Depends(require_roles("DOCTOR"))):
     p=_require_record(db,Prescription,prescription_id);authorize_patient(db,user,p.patient_id)
     if p.status!="DRAFT":raise HTTPException(status_code=409,detail="Prescription is finalized")
+    # Idempotent add: the same medicine+strength already on the draft is
+    # returned instead of duplicated (concurrent prefill paths raced here).
+    new_key = _medication_item_key(body.medicine, body.strength, body.dose)
+    if new_key[0]:
+        for existing in db.scalars(select(PrescriptionItem).where(PrescriptionItem.prescription_id==p.id)).all():
+            if _medication_item_key(existing.medicine, getattr(existing, "strength", ""), getattr(existing, "dose", "")) == new_key:
+                return {"id": existing.id, **{f: getattr(existing, f) for f in body.model_dump()}}
     x=PrescriptionItem(id=str(uuid4()),prescription_id=p.id,**body.model_dump());db.add(x)
     c=db.get(Consultation,p.consultation_id);audit(db,c,"PRESCRIPTION_ITEM_ADDED",{"prescriptionId":p.id,"prescriptionItemId":x.id,"doctorId":user.doctor_id,"userId":user.id})
     db.commit();return {"id":x.id,**body.model_dump()}
@@ -1714,12 +1760,13 @@ def presence_reset(db: Session = Depends(get_db), user = Depends(require_roles("
 @router.get("/patients/{patient_id}/arrival")
 def own_arrival(patient_id: str, db: Session=Depends(get_db), user=Depends(current_user)):
     authorize_patient(db, user, patient_id, require_arrival=False)
-    entry = _presence_read(patient_id, db)
+    entry = _presence_read(patient_id, db, require_active_session=False)
     active_stage = "VERIFIED" if entry else _presence_stage_read(db, patient_id)
     return {
         "present": bool(entry),
         "demo_mode": _demo_mode_enabled(),
         "verified_at": entry["verified_at"] if entry else None,
+        "identity_status": entry["identity_status"] if entry else "UNCONFIRMED",
         "stage": active_stage,
     }
 

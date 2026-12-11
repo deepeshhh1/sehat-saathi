@@ -211,7 +211,7 @@
         </div>
         <div class="sutra-visit-status">
           <span class="presence-dot pulse-dot" style="display:inline-block;width:7px;height:7px;background:#B45309;border-radius:50%"></span>
-          ${patientArrival?.present ? "Arrival verified" : "Waiting for check-in"}
+          ${patientArrival?.present ? (patientArrival.identity_status === "PATIENT_IDENTITY_CONFIRMED" ? "Identity confirmed by your doctor" : "Arrival verified") : "Waiting for check-in"}
         </div>
         <div>
           ${patientArrival?.demo_mode && !patientArrival.present ? demoCheckinHtml(patientArrival, patient.id) : ""}
@@ -630,7 +630,7 @@
 
   async function refreshPatientArrival(patientId) {
     const status = await API.request(`/patients/${enc(patientId)}/arrival`);
-    const changed = status.present !== patientArrival?.present || status.demo_mode !== patientArrival?.demo_mode;
+    const changed = status.present !== patientArrival?.present || status.demo_mode !== patientArrival?.demo_mode || status.identity_status !== patientArrival?.identity_status || status.stage !== patientArrival?.stage;
     if (location.hash !== `#/patient/${enc(patientId)}/dashboard`) return;
     patientArrival = status;
     if (changed) resolve();
@@ -793,7 +793,7 @@
     const showSetupModal = arrivalVerified && !recordingDecision && Consultation.get(patient.id)?.status !== "IN_PROGRESS";
 
     const setupModalHtml = showSetupModal ? `
-      <div class="modal-backdrop" id="consultation-setup-modal" role="dialog" aria-modal="true" aria-labelledby="consult-setup-title" style="display:flex">
+      <div class="modal-backdrop" id="consultation-setup-modal" data-patient-id="${safe(patient.id)}" role="dialog" aria-modal="true" aria-labelledby="consult-setup-title" style="display:flex">
         <div class="assistance-modal-card" style="max-width:500px;padding:32px 34px;border-radius:18px">
           <div style="margin-bottom:18px">
             <div class="eyebrow" style="color:var(--sutra-brand);letter-spacing:.08em;margin-bottom:6px">CONSULTATION SETUP</div>
@@ -1821,8 +1821,8 @@
               <span class="sutra-footer-meta">Demo environment — role-based access enforced</span>
             </div>
 
-            <div style="margin-top:14px;padding:12px 14px;border:1px dashed #94a3b8;border-radius:10px;background:#f8fafc;font-size:13px;line-height:1.7;text-align:left">
-              <div style="font-weight:700;color:#0f172a">Demo logins (synthetic accounts — tap a portal above, or use these)</div>
+            <div class="demo-credentials-box">
+              <div class="demo-credentials-title">Demo logins (synthetic accounts — tap a portal above, or use these)</div>
               <div>Doctor: <code>doctor@sehatsaathi.demo</code></div>
               <div>Patient: <code>ramesh@sehatsaathi.demo</code></div>
               <div>Caregiver: <code>caregiver@sehatsaathi.demo</code></div>
@@ -2311,44 +2311,9 @@
           relevanceHost.innerHTML = `<div class="eyebrow">RELEVANT CLINICAL CONTEXT</div><p class="subtle">Relevant context could not be loaded. Existing source-linked records remain available below.</p>`;
         });
       }
-      const setup = document.getElementById("consultation-setup-modal");
-      const dismissSetup = () => {
-        sessionStorage.setItem("ss-consultation-recording-" + parts[2], "dismissed");
-        setup?.remove();
-        app.querySelector("[data-start-consultation-btn]")?.focus();
-      };
-      setup?.querySelector("[data-consult-setup-close]")?.addEventListener("click", dismissSetup);
-      setup?.addEventListener("keydown", event => {
-        if (event.key === "Escape") dismissSetup();
-      });
-      setup?.querySelector("[data-consult-setup-close]")?.focus();
-      app.querySelectorAll("[data-consult-setup-choice]").forEach(btn => {
-        btn.addEventListener("click", async e => {
-          e.preventDefault();
-          const targetPatient = patientById(parts[2] || "p-ramesh") || currentPatient();
-          const choice = btn.dataset.consultSetupChoice;
-          const choices = [...setup.querySelectorAll("[data-consult-setup-choice]")];
-          choices.forEach(choiceButton => { choiceButton.disabled = true; });
-          try {
-            await window.SehatSaathiConsultation?.start(targetPatient);
-            await window.SehatSaathiConsultation?.consent(targetPatient, choice === "recording" ? "CONSENT_GRANTED" : "CONSENT_DECLINED");
-            sessionStorage.setItem("ss-consultation-recording-" + targetPatient.id, choice);
-            if (choice === "recording") {
-              sessionStorage.setItem("ss-consultation-recording-state-" + targetPatient.id, "RECORDING_ACTIVE");
-              sessionStorage.setItem("ss-consultation-recording-start-" + targetPatient.id, String(Date.now()));
-            } else {
-              sessionStorage.removeItem("ss-consultation-recording-state-" + targetPatient.id);
-              sessionStorage.removeItem("ss-consultation-recording-start-" + targetPatient.id);
-            }
-            const modal = document.getElementById("consultation-setup-modal");
-            if (modal) modal.remove();
-            location.hash = `#/doctor/consultations/${enc(targetPatient.id)}`;
-          } catch (err) {
-            setup.querySelector("[data-consult-setup-error]").textContent = err.message;
-            choices.forEach(choiceButton => { choiceButton.disabled = false; });
-          }
-        });
-      });
+      // Consultation-setup dialog actions (close, backdrop, Escape,
+      // recording choice) are handled by the delegated document handlers.
+      document.getElementById("consultation-setup-modal")?.querySelector("[data-consult-setup-close]")?.focus();
 
       app.querySelectorAll("[data-start-consultation-btn]").forEach(btn => {
         btn.addEventListener("click", e => {
@@ -2436,16 +2401,7 @@
     app.querySelectorAll("[data-doctor-review]").forEach(button=>button.addEventListener("click",async()=>{const patientId=parts[2]||"p-ramesh";button.disabled=true;try{await Reconciliation?.review(patientId,button.dataset.doctorReview,"DOCTOR_REVIEW_ACKNOWLEDGED");button.textContent="Review acknowledged";}catch(error){button.disabled=false;alert(error.message)}}));
     app.querySelectorAll("[data-payments-refresh]").forEach(button=>button.addEventListener("click",()=>{paymentsState.patientId=null;paymentsState.phase="idle";window.SehatSaathiAppRerender();}));
     const select=document.getElementById("patient-select"); if(select) select.addEventListener("change", event => { state.patientId=event.target.value; location.hash=routeFor(state.patientId,"dashboard"); });
-    app.querySelector("[data-logout]")?.addEventListener("click",async()=>{
-      if (API.session?.user?.role === "DOCTOR" && window.SehatSaathiPresenceStatus?.stopDoctorSession) {
-        try { await window.SehatSaathiPresenceStatus.stopDoctorSession(); } catch (_) {}
-      }
-      await API.logout();
-      patientArrival = null;
-      Object.keys(state.doctorPresenceByPatient).forEach(patientId => delete state.doctorPresenceByPatient[patientId]);
-      [...Backend.loaded()].forEach(Backend.invalidate);
-      location.hash="#/login";
-    });
+    // Sign-out is handled by the delegated document click handler.
   }
   window.SehatSaathiAppRerender = resolve;
   window.confirmPatientIdentity = async function(patientId, method, docNum, triggerBtn) {
@@ -2486,6 +2442,75 @@
       throw err;
     }
   };
+  // Delegated handlers for controls that must survive re-renders: sign-out
+  // and the consultation-setup dialog. Per-render bindings were lost when
+  // presence polling re-rendered the shell between render and click.
+  document.addEventListener("click", event => {
+    const logoutBtn = event.target.closest("[data-logout]");
+    if (logoutBtn) {
+      event.preventDefault();
+      if (API.session?.user?.role === "DOCTOR") {
+        try { window.SehatSaathiPresenceStatus?.stopDoctorSession?.(); } catch (_) {}
+      }
+      API.logout();
+      patientArrival = null;
+      Object.keys(state.doctorPresenceByPatient).forEach(patientId => delete state.doctorPresenceByPatient[patientId]);
+      [...Backend.loaded()].forEach(Backend.invalidate);
+      location.hash = "#/login";
+      return;
+    }
+    const setup = document.getElementById("consultation-setup-modal");
+    if (!setup) return;
+    const dismissSetup = () => {
+      const patientId = setup.dataset.patientId || location.hash.split("/")[3] || "p-ramesh";
+      sessionStorage.setItem("ss-consultation-recording-" + patientId, "dismissed");
+      setup.remove();
+      app.querySelector("[data-start-consultation-btn]")?.focus();
+    };
+    if (event.target.closest("[data-consult-setup-close]") || event.target === setup) {
+      event.preventDefault();
+      dismissSetup();
+      return;
+    }
+    const choiceBtn = event.target.closest("[data-consult-setup-choice]");
+    if (choiceBtn) {
+      event.preventDefault();
+      (async () => {
+        const patientId = setup.dataset.patientId || location.hash.split("/")[3] || "p-ramesh";
+        const targetPatient = patientById(patientId) || currentPatient();
+        const choice = choiceBtn.dataset.consultSetupChoice;
+        const choices = [...setup.querySelectorAll("[data-consult-setup-choice]")];
+        choices.forEach(choiceButton => { choiceButton.disabled = true; });
+        try {
+          await window.SehatSaathiConsultation?.start(targetPatient);
+          await window.SehatSaathiConsultation?.consent(targetPatient, choice === "recording" ? "CONSENT_GRANTED" : "CONSENT_DECLINED");
+          sessionStorage.setItem("ss-consultation-recording-" + targetPatient.id, choice);
+          if (choice === "recording") {
+            sessionStorage.setItem("ss-consultation-recording-state-" + targetPatient.id, "RECORDING_ACTIVE");
+            sessionStorage.setItem("ss-consultation-recording-start-" + targetPatient.id, String(Date.now()));
+          } else {
+            sessionStorage.removeItem("ss-consultation-recording-state-" + targetPatient.id);
+            sessionStorage.removeItem("ss-consultation-recording-start-" + targetPatient.id);
+          }
+          document.getElementById("consultation-setup-modal")?.remove();
+          location.hash = `#/doctor/consultations/${enc(targetPatient.id)}`;
+        } catch (err) {
+          const errorHost = setup.querySelector("[data-consult-setup-error]");
+          if (errorHost) errorHost.textContent = err.message;
+          choices.forEach(choiceButton => { choiceButton.disabled = false; });
+        }
+      })();
+    }
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    const setup = document.getElementById("consultation-setup-modal");
+    if (!setup) return;
+    const patientId = setup.dataset.patientId || location.hash.split("/")[3] || "p-ramesh";
+    sessionStorage.setItem("ss-consultation-recording-" + patientId, "dismissed");
+    setup.remove();
+    app.querySelector("[data-start-consultation-btn]")?.focus();
+  });
   window.addEventListener("hashchange", resolve);
   window.addEventListener("DOMContentLoaded", () => {
     if (!location.hash) {

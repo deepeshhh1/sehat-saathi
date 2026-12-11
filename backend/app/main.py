@@ -126,15 +126,28 @@ def _core_tables_exist():
 
 def _schema_current():
     # Lock-free fast path: schema + upgrade columns already in place, so a
-    # cold start needs no DDL and no advisory lock at all.
+    # cold start needs no DDL and no advisory lock at all. Two queries on
+    # one connection only — the function region and the database region
+    # differ, so per-table inspector round trips would dominate startup.
     try:
-        inspector = inspect(engine)
-        if not set(Base.metadata.tables).issubset(set(inspector.get_table_names())):
-            return False
-        for table, columns in _UPGRADE_COLUMNS.items():
-            if not columns.issubset({c["name"] for c in inspector.get_columns(table)}):
+        with engine.connect() as connection:
+            tables = {
+                row[0]
+                for row in connection.execute(
+                    text("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")
+                )
+            }
+            if not set(Base.metadata.tables).issubset(tables):
                 return False
-        return True
+            columns = {}
+            for table, column in connection.execute(
+                text("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'")
+            ):
+                columns.setdefault(table, set()).add(column)
+            return all(
+                needed.issubset(columns.get(table, set()))
+                for table, needed in _UPGRADE_COLUMNS.items()
+            )
     except SQLAlchemyError:
         return False
 

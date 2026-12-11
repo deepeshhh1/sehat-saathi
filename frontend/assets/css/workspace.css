@@ -442,6 +442,15 @@ label { font-size: 13px; font-weight: 600; color: #33465f; }
 .sutra-auth-footer { text-align: center; }
 .sutra-footer-meta { font-size: 12px; color: var(--faint); }
 .sutra-auth-card code { background: var(--teal-soft); color: var(--teal-dark); font-weight: 650; }
+.demo-credentials-box {
+  margin-top: 14px; padding: 12px 14px; border: 1px dashed #7d93ad; border-radius: 10px;
+  background: #eef4fa; font-size: 13px; line-height: 1.7; text-align: left; color: #16233a;
+}
+.demo-credentials-title { font-weight: 700; color: #0f172a; }
+.demo-credentials-box code {
+  background: #d9ece5; color: #075e4d; border: 1px solid #a8d3c4;
+  padding: 1px 6px; border-radius: 6px; font-weight: 700;
+}
 
 /* demo login overlay */
 .demo-login-overlay {

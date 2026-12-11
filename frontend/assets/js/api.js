@@ -75,10 +75,18 @@
       return save(x.access_token, await request("/auth/me"));
     },
     logout: async () => {
-      try {
-        if (session) await request("/auth/logout", { method: "POST" });
-      } finally {
-        clear();
+      // Clear the local session first so navigation to #/login is instant
+      // even when the API is cold; the backend call is best-effort.
+      const token = session?.token;
+      clear();
+      if (token) {
+        try {
+          await fetch(`${BASE}/auth/logout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            cache: "no-store"
+          });
+        } catch { /* session already cleared locally */ }
       }
     },
     me: () => request("/auth/me")
