@@ -1,0 +1,31 @@
+1
+00:00:00,000 --> 00:00:06,000
+Every OPD visit starts with context, not paperwork.
+
+2
+00:00:06,000 --> 00:00:12,000
+AASPAS prepares the room in five seconds.
+
+3
+00:00:12,000 --> 00:00:24,000
+Phone microphone detection: 19.2 kHz, live SNR, and consecutive confirmation frames.
+
+4
+00:00:24,000 --> 00:00:31,000
+Wi-Fi carries only the signed verification after acoustic detection.
+
+5
+00:00:31,000 --> 00:00:43,000
+Sehat Sankalan organizes the patient story before the consultation.
+
+6
+00:00:43,000 --> 00:00:57,000
+The doctor reviews, edits, and attests every clinical decision.
+
+7
+00:00:57,000 --> 00:01:17,000
+AASPAS Pay sends a patient-controlled payment request after finalization.
+
+8
+00:01:17,000 --> 00:01:25,000
+Sehat Saathi: faster OPD flow, safer context, room-level presence.

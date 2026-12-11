@@ -1,0 +1,16 @@
+const assert = require('assert');
+const fs = require('fs');
+const pay = fs.readFileSync('frontend/assets/js/aaspas-pay.js', 'utf8');
+const app = fs.readFileSync('frontend/assets/js/app.js', 'utf8');
+const listener = fs.readFileSync('aaspas/patient_listener.py', 'utf8');
+assert(!pay.includes('esc(it.consultation_id ||'), 'Phone payment UI exposes a consultation ID');
+assert(!pay.includes('Payment Intent ID:'), 'Phone payment UI exposes an intent ID');
+assert(!pay.includes('Ref ID:'), 'Phone payment UI exposes a technical reference');
+assert(pay.includes('consultation_label || "General Medicine Consultation"'), 'Phone payment UI needs a clinical encounter label');
+assert(!app.includes('${safe(intent.id || "\\u2014")}'), 'Patient payment list exposes an intent ID');
+assert(listener.includes('def payment_phone_url'), 'Phone deep-link builder is missing');
+assert(listener.includes('AASPAS_PHONE_URL'), 'Phone URL must have one configurable source');
+assert(listener.includes('phone notifications cannot target localhost'), 'Loopback phone targets must be rejected');
+assert(listener.includes('termux-open-url {shlex.quote(pay_url)}'), 'Notification tap action must open the configured phone URL');
+assert(!listener.includes('subprocess.run(["termux-open-url", pay_url]'), 'Listener must not claim a background browser open');
+console.log('AASPAS Pay presentation and LAN handoff regression checks passed');

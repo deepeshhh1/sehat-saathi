@@ -1,0 +1,43 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+backend/.env
+aaspas.env
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Node
+node_modules/
+
+# Databases and runtime state
+*.db
+*.sqlite
+*.sqlite3
+.runtime/
+runtime/verify-persistence/
+artifacts/
+output/
+tmp/
+*.log
+.aaspas-listener.lock
+
+# Build / archive clutter
+dist/
+build/
+*.zip
+*.rar
+.ppt-build/
+ppt_build/
+.codex-finalizer/
+.superpowers/
+backups/
+scratch/
+.vercel/

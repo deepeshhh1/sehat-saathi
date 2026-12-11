@@ -1,0 +1,77 @@
+[
+  {
+    "suite": "tests/security_workflow.py",
+    "passed": false,
+    "log": "/home/hatch/workspace/sehat-saathi-clean/.runtime/tests/qa-3671bd1047ac4a72a78b7f660c62b181/result.log"
+  },
+  {
+    "suite": "tests/aaspas_integration_test.py",
+    "passed": false,
+    "log": "/home/hatch/workspace/sehat-saathi-clean/.runtime/tests/qa-d8dd20741b1247439f5411940039673d/result.log"
+  },
+  {
+    "suite": "tests/backend/test_adaptive_preconsultation.py",
+    "passed": true,
+    "log": "/home/hatch/workspace/sehat-saathi-clean/.runtime/tests/qa-c98522b50a3e4080821c2e943e8353d7/result.log"
+  },
+  {
+    "suite": "tests/backend/ocr_voice_workflow_test.py",
+    "passed": true,
+    "log": "/home/hatch/workspace/sehat-saathi-clean/.runtime/tests/qa-28097815cffb4a4d9a47e0860ef2a3fd/result.log"
+  },
+  {
+    "suite": "tests/backend/gemini_configuration_test.py",
+    "passed": true,
+    "log": "/home/hatch/workspace/sehat-saathi-clean/.runtime/tests/qa-893c2c03df6240d49210e8622e7c51b2/result.log"
+  },
+  {
+    "suite": "tests/backend/gemini_parsing_test.py",
+    "passed": true,
+    "log": "/home/hatch/workspace/sehat-saathi-clean/.runtime/tests/qa-1d102139caf94de98830b58ba96865df/result.log"
+  },
+  {
+    "suite": "tests/backend/gemini_response_diagnostic_test.py",
+    "passed": true,
+    "log": "/home/hatch/workspace/sehat-saathi-clean/.runtime/tests/qa-107c560103c94d66bd6beb511346112c/result.log"
+  },
+  {
+    "suite": "tests/backend/cors_test.py",
+    "passed": true,
+    "log": "/home/hatch/workspace/sehat-saathi-clean/.runtime/tests/qa-45f821ffe879407c84c1898c383686a0/result.log"
+  },
+  {
+    "suite": "tests/backend/test_aaspas_pay.py",
+    "passed": true,
+    "log": "/home/hatch/workspace/sehat-saathi-clean/.runtime/tests/qa-165479e9ed1d4a1caaf4b057b0adde90/result.log"
+  },
+  {
+    "suite": "tests/backend/test_finalization_lifecycle.py",
+    "passed": true,
+    "log": "/home/hatch/workspace/sehat-saathi-clean/.runtime/tests/qa-1af4504af58846f0b206f79439edeffd/result.log"
+  },
+  {
+    "suite": "tests/backend/test_workflow_isolation.py",
+    "passed": true,
+    "log": "/home/hatch/workspace/sehat-saathi-clean/.runtime/tests/qa-cfe2becfecb94b8394d1ef547532a2e5/result.log"
+  },
+  {
+    "suite": "tests/backend/test_master_aaspas_integration.py",
+    "passed": true,
+    "log": "/home/hatch/workspace/sehat-saathi-clean/.runtime/tests/qa-652c13122ddb4856b25422ff09aa4b98/result.log"
+  },
+  {
+    "suite": "tests/backend/test_proxy_initialization.py",
+    "passed": false,
+    "log": "/home/hatch/workspace/sehat-saathi-clean/.runtime/tests/qa-dc5909d4fc024e6ab21b27a16413542e/result.log"
+  },
+  {
+    "suite": "tests/backend/test_runtime_supervisor.py",
+    "passed": true,
+    "log": "/home/hatch/workspace/sehat-saathi-clean/.runtime/tests/qa-d6d52ec771924c6da7f6e22168f8943c/result.log"
+  },
+  {
+    "suite": "tests/backend/test_health_pulse.py",
+    "passed": true,
+    "log": "/home/hatch/workspace/sehat-saathi-clean/.runtime/tests/qa-5c9cd8ca07534c769dbbaf789b7f5bc1/result.log"
+  }
+]

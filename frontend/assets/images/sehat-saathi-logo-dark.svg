@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 120" role="img" aria-labelledby="title desc">
+<title id="title">Sehat Saathi dark logo</title><desc id="desc">Dark-mode Sehat Saathi healthcare logo.</desc>
+
+<g transform="translate(8 6)">
+  <defs>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0EA5E9"/>
+      <stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="green" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#16A34A"/>
+      <stop offset="1" stop-color="#22C55E"/>
+    </linearGradient>
+  </defs>
+  <path d="M39 18 C27 8, 11 13, 8 27 C5 41, 18 51, 31 55 L43 61 C53 66, 66 59, 66 47 C66 37, 58 30, 49 29 C45 22, 42 20, 39 18Z"
+        fill="url(#blue)"/>
+  <path d="M12 39 C7 47, 11 57, 22 62 C31 66, 43 67, 52 62 L62 56 C54 53, 48 48, 44 41 C37 48, 29 52, 20 49 C16 48, 13 44, 12 39Z"
+        fill="url(#green)"/>
+  <circle cx="39" cy="9" r="7" fill="#16A34A"/>
+  <path d="M55 28 C55 23, 59 19, 64 19 C69 19, 73 23, 73 28 C73 36, 63 42, 55 48 C47 42, 37 36, 37 28 C37 23, 41 19, 46 19 C50 19, 53 21, 55 25 C55 25, 55 27, 55 28Z"
+        fill="#EF4444"/>
+  <path d="M43 30 H48 L51 25 L54 34 L57 29 H65" fill="none" stroke="#fff" stroke-width="2.3"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+
+<text x="96" y="58" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="31" font-weight="800" fill="#F8FAFC">SEHAT</text>
+<text x="214" y="58" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="31" font-weight="800" fill="#22C55E">SAATHI</text>
+<text x="98" y="83" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="500" fill="#CBD5E1">Connecting the Complete Health Story</text>
+</svg>

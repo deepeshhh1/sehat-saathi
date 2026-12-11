@@ -1,0 +1,80 @@
+/* Central browser API client. JWT is only a bearer credential; the backend is authoritative. */
+(()=>{
+  "use strict";
+  function resolveApiBase() {
+    if (typeof window !== "undefined" && window.location) {
+      if (document.querySelector('meta[name="sehat-api-mode"]')?.content === "same-origin") return "/api";
+      if (window.location.protocol === "https:" || (window.location.port !== "5500" && window.location.port !== "4173")) {
+        return "/api";
+      }
+      const protocol = window.location.protocol || "http:";
+      const hostname = window.location.hostname || "127.0.0.1";
+      return `${protocol}//${hostname}:8000/api`;
+    }
+    return "http://127.0.0.1:8000/api";
+  }
+
+  const BASE = resolveApiBase();
+  const KEY = "sehat-saathi-session-v1";
+  let session = (() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(KEY) || "null");
+    } catch {
+      return null;
+    }
+  })();
+
+  async function request(path, options = {}) {
+    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    if (session?.token) headers.Authorization = `Bearer ${session.token}`;
+    let response;
+    try {
+      response = await fetch(`${BASE}${path}`, { ...options, headers, cache: "no-store" });
+    } catch {
+      throw new Error("Unable to reach SEHAT SAATHI. Open runtime.html to check services, then retry.");
+    }
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      data = { detail: "Unexpected server response" };
+    }
+    if (response.status === 401) {
+      clear();
+      location.hash = "#/login";
+      throw new Error("Session expired. Please sign in again.");
+    }
+    if (!response.ok) throw Object.assign(new Error(data.detail || "Request failed"), { status: response.status });
+    return data;
+  }
+
+  function save(token, user) {
+    session = { token, user };
+    sessionStorage.setItem(KEY, JSON.stringify(session));
+    return session;
+  }
+
+  function clear() {
+    session = null;
+    sessionStorage.removeItem(KEY);
+  }
+
+  window.SehatSaathiAPI = Object.freeze({
+    request,
+    get BASE_URL() { return BASE; },
+    get session() { return session; },
+    login: async (email, password) => {
+      const x = await request("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
+      save(x.access_token, x.user);
+      return save(x.access_token, await request("/auth/me"));
+    },
+    logout: async () => {
+      try {
+        if (session) await request("/auth/logout", { method: "POST" });
+      } finally {
+        clear();
+      }
+    },
+    me: () => request("/auth/me")
+  });
+})();

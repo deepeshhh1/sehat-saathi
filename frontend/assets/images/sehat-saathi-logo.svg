@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 64" width="320" height="64" fill="none">
+  <defs>
+    <linearGradient id="ss-logo-grad" x1="8" y1="8" x2="52" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0284C7" />
+      <stop offset="50%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#0D9488" />
+    </linearGradient>
+    <filter id="ss-logo-shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#0284c7" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+
+  <!-- Left Icon Mark -->
+  <g transform="translate(6, 6)">
+    <rect x="0" y="0" width="52" height="52" rx="14" fill="#F0F9FF"/>
+    <rect x="0" y="0" width="52" height="52" rx="14" stroke="#BAE6FD" stroke-width="1.5"/>
+    <g filter="url(#ss-logo-shadow)">
+      <path d="M 36 17 C 36 12 31.5 9 26 9 C 20 9 16 13 16 18 C 16 24 22.5 25.5 27 27.2 C 32 29 36 31.5 36 36.5 C 36 41.5 31.5 45 25.5 45 C 19 45 15 41 14.5 36" 
+            stroke="url(#ss-logo-grad)" 
+            stroke-width="4.5" 
+            stroke-linecap="round" 
+            stroke-linejoin="round" />
+      <circle cx="26" cy="27" r="3.2" fill="#0D9488" />
+      <circle cx="36" cy="17" r="2.5" fill="#0284C7" />
+      <circle cx="14.5" cy="36" r="2.5" fill="#0D9488" />
+    </g>
+  </g>
+
+  <!-- Brand Typography -->
+  <g transform="translate(70, 0)">
+    <!-- Main Title -->
+    <text x="0" y="32" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="800" fill="#0F172A" letter-spacing="0.5">
+      SEHAT <tspan fill="#0284C7">SAATHI</tspan>
+    </text>
+    <!-- Tagline -->
+    <text x="0" y="49" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#64748B" letter-spacing="0.2">
+      Connecting the Complete Health Story
+    </text>
+  </g>
+</svg>

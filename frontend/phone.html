@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#0284C7">
+  <meta name="sehat-api-mode" content="same-origin">
+  <title>AASPAS PAY · Sehat Saathi</title>
+  <link rel="icon" type="image/svg+xml" href="assets/images/sehat-saathi-favicon.svg">
+  <script>
+    (function(){
+      var t = localStorage.getItem('sehat_theme') || 'light';
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+  <link rel="stylesheet" href="assets/css/styles.css?v=sehat-saathi-2">
+  <link rel="stylesheet" href="assets/css/product.css?v=sehat-saathi-2">
+  <style>
+    body.phone-body {
+      background: #0f172a;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      min-height: 100vh;
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+      -webkit-font-smoothing: antialiased;
+    }
+    .phone-container {
+      width: 100%;
+      max-width: 440px;
+      min-height: 100vh;
+      background: var(--paper, #ffffff);
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+      position: relative;
+    }
+    .phone-top-bar {
+      background: #0284c7;
+      color: #ffffff;
+      padding: 12px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .phone-brand-title {
+      font-weight: 850;
+      font-size: 15px;
+      letter-spacing: 0.5px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .phone-brand-pill {
+      background: rgba(255,255,255,0.2);
+      border: 1px solid rgba(255,255,255,0.35);
+      border-radius: 12px;
+      padding: 2px 8px;
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+    }
+    .phone-patient-bar {
+      background: var(--card-sub, #f0f9ff);
+      border-bottom: 1px solid var(--line, #bae6fd);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .phone-content {
+      padding: 18px 16px;
+      flex: 1;
+    }
+    .phone-theme-toggle {
+      background: rgba(255,255,255,0.15);
+      border: 1px solid rgba(255,255,255,0.3);
+      color: #fff;
+      border-radius: 50%;
+      width: 32px;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 14px;
+    }
+
+    /* Dark Mode Theme Tuning for Mobile View */
+    [data-theme="dark"] body.phone-body {
+      background: #070d14;
+      color: #e2e8f0;
+    }
+    [data-theme="dark"] .phone-container {
+      background: #0f172a;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.8);
+    }
+    [data-theme="dark"] .phone-top-bar {
+      background: #0f172a;
+      border-bottom: 1px solid #1e293b;
+    }
+    [data-theme="dark"] .phone-patient-bar {
+      background: #1e293b;
+      border-bottom-color: #334155;
+    }
+    [data-theme="dark"] .aaspas-pay-patient-strip,
+    [data-theme="dark"] .aaspas-pay-receipt-box,
+    [data-theme="dark"] .aaspas-pay-bill-box {
+      background: #1e293b !important;
+      border-color: #334155 !important;
+      color: #e2e8f0 !important;
+    }
+    [data-theme="dark"] .aaspas-pay-voice-trigger {
+      background: #1e293b !important;
+      border-color: #334155 !important;
+      color: #e2e8f0 !important;
+    }
+    [data-theme="dark"] .aaspas-upi-dialog {
+      background: #0f172a !important;
+      color: #e2e8f0 !important;
+      border: 1px solid #334155 !important;
+    }
+    [data-theme="dark"] .aaspas-upi-pin-section {
+      background: #1e293b !important;
+    }
+  </style>
+</head>
+<body class="phone-body">
+  <div class="phone-container">
+    <!-- Top Bar -->
+    <header class="phone-top-bar">
+      <div class="phone-brand-title">
+        <span>⚡ SEHAT SAATHI</span>
+        <span class="phone-brand-pill">AASPAS PAY</span>
+      </div>
+      <button type="button" class="phone-theme-toggle" id="theme-btn" title="Toggle Dark/Light Mode">
+        🌓
+      </button>
+    </header>
+
+    <!-- Patient Encounter Strip -->
+    <div class="phone-patient-bar" id="phone-patient-bar">
+      <div style="display:flex;align-items:center;gap:10px">
+        <div class="avatar" id="patient-avatar" style="width:36px;height:36px;font-size:13px;background:#0284c7;color:#fff;font-weight:750">DC</div>
+        <div>
+          <b id="patient-bar-name" style="font-size:14px;color:var(--ink, #0f172a);display:block">Deepesh Chauhan</b>
+          <span id="patient-bar-meta" style="font-size:12px;color:var(--muted, #64748b)">UHID 10482 · General Medicine</span>
+        </div>
+      </div>
+      <span class="sutra-token-pill" id="patient-bar-token" style="font-size:12px;padding:3px 8px;font-weight:800">GM-18</span>
+    </div>
+
+    <!-- Main Payment Screen Content -->
+    <main class="phone-content" id="phone-main-content">
+      <div id="aaspas-incoming-alert" role="alert" aria-live="assertive" style="display:none;margin:10px 0;padding:12px;border-radius:9px;background:#dcfce7;color:#166534;font-weight:750"></div>
+      <div id="aaspas-network-status" role="status" style="margin:10px 0;padding:9px 12px;border-radius:9px;background:#eff6ff;color:#075985;font-size:12px;text-align:center">Checking clinic connection…</div>
+      <div id="phone-pay-card-container">
+        <div style="text-align:center;padding:40px 10px;color:var(--muted, #64748b)">
+          <div class="aaspas-spinner" style="margin:0 auto 12px"></div>
+          <p style="font-size:13px">Connecting to Sehat Saathi OPD Checkout...</p>
+        </div>
+      </div>
+    </main>
+
+    <footer style="padding:12px 16px;background:var(--card-sub, #f8fafc);border-top:1px solid var(--line, #e2e8f0);text-align:center;font-size:11.5px;color:var(--muted, #94a3b8)">
+      Sehat Saathi · Civil Hospital Kangra · 2026
+    </footer>
+  </div>
+
+  <!-- Scripts -->
+  <script src="assets/js/api.js?v=sehat-saathi-2"></script>
+  <script src="assets/js/aaspas-pay.js?v=sehat-saathi-2"></script>
+  <script>
+    (async function initPhoneCompanion() {
+      const API = window.SehatSaathiAPI;
+      const Pay = window.AASPASPay;
+
+      const urlParams = new URLSearchParams(window.location.search);
+      let targetPatientId = urlParams.get("patient_id") || "p-ramesh";
+      const urlIntentId = urlParams.get("intent_id");
+
+      // Theme toggle support
+      const themeBtn = document.getElementById("theme-btn");
+      if (themeBtn) {
+        themeBtn.addEventListener("click", () => {
+          const current = document.documentElement.getAttribute("data-theme") || "light";
+          const next = current === "dark" ? "light" : "dark";
+          document.documentElement.setAttribute("data-theme", next);
+          localStorage.setItem("sehat_theme", next);
+        });
+      }
+
+      // 1. Auto-login if no active session
+      if (!API.session) {
+        try {
+          await API.login("ramesh@sehatsaathi.demo", "SehatSaathi2026!");
+        } catch (e) {
+          console.warn("[Phone] Auto-auth note:", e);
+        }
+      }
+
+      const payContainer = document.getElementById("phone-pay-card-container");
+      const incomingAlert = document.getElementById("aaspas-incoming-alert");
+      const networkPill = document.getElementById("aaspas-network-status");
+      let seenIntentId = null;
+
+      function cacheBillingOnly(intent) {
+        const fields = ["id", "patient_id", "consultation_id", "prescription_id", "doctor_id", "doctor_name", "clinic_name", "patient_name", "patient_uhid", "patient_token", "amount_consultation", "amount_medicines", "amount_other", "other_description", "amount_total", "currency", "status", "stage", "expires_at", "expires_in_seconds", "transaction_ref", "payment_method", "paid_at", "created_at"];
+        const safeIntent = Object.fromEntries(fields.filter(key => key in intent).map(key => [key, intent[key]]));
+        try { localStorage.setItem(`aaspas_cached_intent_${intent.id}`, JSON.stringify(safeIntent)); } catch (_) {}
+        localStorage.setItem("aaspas_last_cached_intent_id", intent.id);
+      }
+
+      function updatePatientBar(intent) {
+        const nameEl = document.getElementById("patient-bar-name");
+        const metaEl = document.getElementById("patient-bar-meta");
+        const tokenEl = document.getElementById("patient-bar-token");
+        const avatarEl = document.getElementById("patient-avatar");
+        const pName = intent?.patient_name || (targetPatientId === "p-ramesh" ? "Deepesh Chauhan" : "Patient");
+        const pUhid = intent?.patient_uhid || (targetPatientId === "p-ramesh" ? "10482" : "—");
+        const pToken = intent?.patient_token || (targetPatientId === "p-ramesh" ? "GM-18" : "—");
+
+        if (nameEl) nameEl.textContent = pName;
+        if (metaEl) metaEl.textContent = `UHID ${pUhid} · General Medicine`;
+        if (tokenEl) tokenEl.textContent = pToken;
+        if (avatarEl) {
+          const initials = pName.split(" ").map(w => w[0]).filter(Boolean).join("").toUpperCase().slice(0, 2) || "PT";
+          avatarEl.textContent = initials;
+        }
+      }
+
+      function renderCard(intent) {
+        if (!payContainer) return;
+        if (intent?.id && ["PENDING", "SIMULATED", "PAID", "REJECTED"].includes(intent.status)) {
+          cacheBillingOnly(intent);
+          if (intent.status === "PENDING" && intent.id !== seenIntentId) {
+            seenIntentId = intent.id;
+            if (incomingAlert && intent.id !== urlIntentId) {
+              incomingAlert.textContent = `New bill request received from ${intent.clinic_name || "your clinic"} for ₹${intent.amount_total}. Review the itemized bill below.`;
+              incomingAlert.style.display = "block";
+            }
+          }
+        }
+        updatePatientBar(intent);
+        const pInfo = {
+          name: intent?.patient_name || "Deepesh Chauhan",
+          uhid: intent?.patient_uhid || "10482",
+          token: intent?.patient_token || "GM-18"
+        };
+        payContainer.innerHTML = Pay.renderPhoneCardHtml(intent, pInfo);
+        Pay.wirePhoneCardEvents(payContainer, intent, (confirmed) => {
+          renderCard(confirmed);
+        });
+      }
+
+      function renderWaitingCard() {
+        if (!payContainer) return;
+        payContainer.innerHTML = `
+          <div class="aaspas-pay-phone-card" style="text-align:center;padding:28px 16px;">
+            <div class="aaspas-hero-badge" style="margin-bottom:14px;display:inline-flex;">
+              <span class="pulse-dot"></span>
+              AASPAS PAY · OUTPATIENT BILLING
+            </div>
+            <h3 style="font-size:19px;margin:0 0 8px;color:var(--ink, #0f172a);font-weight:800">Awaiting Post-Consultation Bill</h3>
+            <p style="font-size:13px;color:var(--muted, #64748b);line-height:1.5;margin-bottom:20px;">
+              A payment request will appear here when your doctor closes a reviewed encounter. This prototype does not move real money.
+            </p>
+            <div style="background:var(--card-sub, #f8fafc);border:1px solid var(--line, #e2e8f0);border-radius:10px;padding:16px;text-align:left;font-size:13px;color:var(--ink, #475569);margin-bottom:16px;">
+              <div style="font-size:11px;font-weight:750;color:var(--muted, #64748b);text-transform:uppercase;margin-bottom:8px">AASPAS PAY</div>
+              <div style="color:var(--ink, #475569)">The phone receives an encounter-linked request to review. No request or amount is active yet.</div>
+            </div>
+            <div class="aaspas-status-pill waiting" style="display:inline-block;font-size:12px;padding:6px 14px;margin-bottom:16px">
+              ● Waiting for doctor encounter closure
+            </div>
+          </div>
+        `;
+      }
+
+      try {
+        let intent = null;
+        if (urlIntentId) {
+          try {
+            intent = await API.request(`/payments/${encodeURIComponent(urlIntentId)}`);
+            if (intent && intent.patient_id) {
+              targetPatientId = intent.patient_id;
+            }
+          } catch (e) {
+            console.warn("[Phone] Could not fetch intent by ID from URL:", e);
+          }
+        }
+        if (!intent) {
+          intent = await Pay.getOrFetchIntent(targetPatientId);
+        }
+        if (intent && ["PENDING", "SIMULATED", "PAID", "REJECTED"].includes(intent.status)) {
+          if (intent.status === "PENDING" && intent.stage !== "CONFIRMING" && intent.stage !== "PROCESSING") {
+            Pay.updateStage(intent.id, "READY_ON_PHONE");
+          }
+          renderCard(intent);
+        } else {
+          const cachedId = localStorage.getItem("aaspas_last_cached_intent_id");
+          let cached = null;
+          try { cached = cachedId && JSON.parse(localStorage.getItem(`aaspas_cached_intent_${cachedId}`) || "null"); } catch (_) {}
+          const authenticatedPatient = API.session?.user?.patient_id;
+          const stillValid = authenticatedPatient === targetPatientId && cached?.patient_id === targetPatientId && cached.status === "PENDING" && (!cached.expires_at || Date.now() < new Date(cached.expires_at).getTime());
+          if (!navigator.onLine && stillValid) renderCard(cached);
+          else renderWaitingCard();
+        }
+      } catch (err) {
+        console.error("Failed to load initial intent:", err);
+        renderWaitingCard();
+      }
+
+      // Polling & Reactive Updates
+      Pay.subscribe((updated) => {
+        if (updated && ["PENDING", "SIMULATED", "PAID", "REJECTED"].includes(updated.status)) {
+          renderCard(updated);
+        }
+      });
+      const updateNetworkStatus = async () => {
+        if (!navigator.onLine) {
+          networkPill.textContent = "Offline · only a previously cached, unexpired bill can use the simulated demo balance";
+          return;
+        }
+        try {
+          await API.request("/health");
+          networkPill.textContent = "Clinic app connected · internet access is not required while phone and laptop share Wi-Fi";
+        } catch (_) {
+          networkPill.textContent = "Internet/network available, clinic app not reachable · connect both devices to clinic Wi-Fi";
+        }
+      };
+      updateNetworkStatus();
+      setInterval(updateNetworkStatus, 5000);
+      window.addEventListener("online", () => {
+        updateNetworkStatus();
+        const cachedId = localStorage.getItem("aaspas_last_cached_intent_id");
+        if (cachedId && localStorage.getItem(`aaspas_offline_receipt_${cachedId}`)) {
+          Pay.confirmPayment(cachedId, "OFFLINE_DEMO", null, true).then(synced => {
+            localStorage.removeItem(`aaspas_offline_receipt_${cachedId}`);
+            renderCard(synced);
+          }).catch(() => {});
+        } else {
+          Pay.getOrFetchIntent(targetPatientId).then(updated => { if (updated) renderCard(updated); });
+        }
+      });
+      window.addEventListener("offline", updateNetworkStatus);
+      Pay.startPolling(targetPatientId, null, 1500);
+    })();
+  </script>
+</body>
+</html>

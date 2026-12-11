@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sehat Saathi · Runtime readiness</title><link rel="icon" type="image/svg+xml" href="assets/images/sehat-saathi-favicon.svg"><script>(function(){var t=localStorage.getItem('sehat_theme')||'light';document.documentElement.setAttribute('data-theme',t);})();</script><link rel="stylesheet" href="assets/css/product.css"></head>
+<body class="runtime-page">
+<main class="runtime-main"><a class="runtime-back" href="/#/login">← SEHAT SAATHI</a><p class="eyebrow">DEMO CONTROL</p><h1>Ready when you are.</h1><p class="runtime-lead">One laptop launcher. A physical arrival starts the secure interaction.</p>
+<div id="runtime-summary" role="status">Checking services…</div><div id="runtime-services" class="runtime-grid"></div>
+<p>Normal startup enables the physical AASPAS speaker beacon. For a silent UI-only run, stop the application and launch <code>.\start_demo.ps1 -SilentBeacon</code>.</p>
+<section class="runtime-panel"><h2>Connect your phone</h2><p>Use the same Wi-Fi network as this laptop.</p><div id="runtime-addresses"></div><p>One-time Termux setup: download <a href="/aaspas-phone.zip" download>the phone listener bundle</a>, extract it to <code>~/sehat_sutra</code>, then run <code>bash setup_phone.sh &lt;LAPTOP_IP&gt;</code>.</p><p>Install Termux:Boot, open it once, grant microphone permission, and complete a reboot / locked-screen test. The phone's microphone must expose a real PortAudio input device.</p></section>
+<section class="runtime-panel"><h2>What each state means</h2><p><b>Beacon active</b> means the speaker stream is open. <b>Arrival verified</b> appears only after the backend accepts a fresh cryptographic response. Physical propagation, phone boot, and screen-off detection require the actual device test.</p><p>Logs: <code>.runtime/</code> on laptop; <code>~/aaspas_listener.log</code> on phone. Stop with <code>STOP_DEMO.bat</code>.</p></section>
+</main><script src="assets/js/runtime-ui.js"></script>
+</body></html>

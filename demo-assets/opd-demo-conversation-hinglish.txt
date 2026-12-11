@@ -1,0 +1,27 @@
+SYNTHETIC DEMO AUDIO SCRIPT — NOT A REAL PATIENT RECORDING
+
+Doctor: Namaste, aaiye. Aapko aaj kis baat ki dikkat ho rahi hai?
+Patient: Namaste doctor. Mujhe chaar din se khansi hai aur gale mein dard aur kharash ho rahi hai. Nigalne par zyada mehsoos hota hai.
+Doctor: Khansi sukhi hai ya balgam aa raha hai? Aur yeh din bhar rehti hai ya raat mein zyada hoti hai?
+Patient: Zyada tar sukhi khansi hai. Raat ko letne ke baad thodi badh jaati hai, lekin poori raat nahi rehti.
+Doctor: Bukhar, saans lene mein dikkat, seene mein dard, ya khoon wala balgam toh nahi aaya?
+Patient: Nahi doctor, inmein se kuch nahi. Bas gala kharab hai aur kabhi kabhi awaaz bhi baith jaati hai.
+Doctor: Theek hai. Paani peene ya khaana nigalne mein bahut dikkat toh nahi? Koi dawa ya ghar ka nuskha liya?
+Patient: Paani aur khaana le paa raha hoon. Maine garam paani piya, par koi nayi dawa nahi li.
+Doctor: Aapki file mein diabetes aur blood pressure ka history dikha raha hai. Kya dono abhi bhi aapko hain? Jo roz ki dawa hai, woh bataiye.
+Patient: Haan, doctor. Diabetes ke liye Metformin leta hoon, aur BP ke liye Amlodipine. Roz leta hoon, bas kabhi dose late ho jaati hai.
+Doctor: Dose miss hoti hai toh note karenge. Koi herbal ya local shop se li hui cheez bhi le rahe hain?
+Patient: Haan, ek Guggulu tablet li thi local shop se. Strip mere paas nahi hai, naam bhi poora pata nahi.
+Doctor: Achha, usko hum abhi unverified hi rakhenge. Aap strip ya packet la sakte hain? Bina ingredients check kiye main uske baare mein assume nahi karunga.
+Patient: Haan, agli baar le aaunga. Kya isse meri regular dawa ke saath problem ho sakti hai?
+Doctor: Ho sakti hai, isliye pehle ingredients aur dose verify karenge. Filhaal koi extra dose mat lijiye; aaj ki history mein ise patient-reported note kar raha hoon.
+Patient: Theek hai. Kya mujhe koi test karwana padega?
+Doctor: Pehle main aapka temperature, gala aur breathing check karunga. Jo symptoms aur examination mein milega, uske hisaab se hi decide karenge; abhi bina check kiye test ya diagnosis fix nahi kar raha.
+Patient: Samajh gaya. Mujhe kaam par jaana hota hai, toh kya main normal kaam kar sakta hoon?
+Doctor: Agar aap theek mehsoos kar rahe hain toh aaram aur paani ka dhyan rakhiye, aur dhuaan ya gale ko irritate karne wali cheezon se bachiye. Haath dhona aur khansi ke waqt munh dhakna bhi achha rahega.
+Patient: Theek hai doctor. Agar khansi badh jaaye toh?
+Doctor: Agar saans lene mein dikkat, seene mein dard, tez ya lagataar bukhar, paani nigalne mein bahut dikkat, ya tabiyat tezi se bigde toh jaldi medical help lijiye. Agar do teen din mein sudhaar na ho, ya khansi badhe, toh dobara clinic aaiye.
+Patient: Theek hai, main Guggulu ka packet bhi le aaunga. Aaj aap meri medicines aur symptoms note kar dijiye.
+Doctor: Bilkul. Main aaj ki baat editable consultation draft mein note karunga. Aap ise mere saath check kar lena; final diagnosis, dawa ya plan examination ke baad hi confirm hoga.
+Patient: Haan doctor, thank you.
+Doctor: Dhanyavaad. Ab main aapka examination kar leta hoon.

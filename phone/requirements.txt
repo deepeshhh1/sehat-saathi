@@ -1,0 +1,3 @@
+# numpy uses the Termux python-numpy package; PortAudio must have a real input device.
+sounddevice==0.5.6
+

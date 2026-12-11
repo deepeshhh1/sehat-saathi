@@ -1,0 +1,371 @@
+Bhai project ko run/test karne ka exact setup ye hai. Please is order mein follow karna. Project 2 devices par chalega: LAPTOP + ANDROID PHONE.
+
+==================================================
+1. SABSE PEHLE — SAME WIFI
+==================================================
+
+Laptop aur Android phone ko SAME Wi-Fi network par connect karo.
+
+Laptop ka IPv4 address Windows mein:
+
+ipconfig
+
+Example:
+192.168.1.40
+
+IMPORTANT:
+Phone se localhost / 127.0.0.1 use nahi karna.
+Phone ko laptop ka LAN IP use karna hai.
+
+==================================================
+2. LAPTOP PAR PROJECT RUN KARNA
+==================================================
+
+ZIP ko extract karo.
+
+Project root open karo.
+
+BACKEND:
+cd <PROJECT_ROOT>\backend
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+Check:
+http://127.0.0.1:8000/api/health
+
+FRONTEND:
+New terminal:
+
+cd <PROJECT_ROOT>
+python -m http.server 5500 --bind 0.0.0.0
+
+AASPAS PROXY:
+Third terminal:
+
+cd <PROJECT_ROOT>
+python proxy_server.py
+
+Check:
+http://127.0.0.1:9876/health
+
+Agar final launcher bana hua hai toh preferably:
+
+.\start_demo.ps1
+
+use karo instead of manually 3 terminals.
+
+==================================================
+3. PHONE MEIN PROJECT ZIP SAVE KARNA
+==================================================
+
+Phone mein project ZIP:
+
+Internal Storage/Download/<PROJECT_ZIP>.zip
+
+mein rakho.
+
+Termux open karo.
+
+ONE-TIME SETUP:
+
+pkg update
+pkg upgrade -y
+pkg install python unzip curl -y
+termux-setup-storage
+
+Storage permission aaye toh ALLOW karo.
+
+Downloads check:
+
+ls ~/storage/downloads
+
+ZIP dikhegi.
+
+==================================================
+4. ZIP TERMUX MEIN EXTRACT KARNA
+==================================================
+
+Termux mein:
+
+mkdir -p ~/sehat_sutra
+
+unzip -q ~/storage/downloads/<PROJECT_ZIP>.zip -d ~/sehat_sutra
+
+cd ~/sehat_sutra
+
+Files check:
+
+ls
+
+patient_listener.py locate karo:
+
+find ~/sehat_sutra -name "patient_listener.py"
+
+IMPORTANT:
+Phone ko poora laptop application run nahi karna hai.
+Phone side ka main runtime AASPAS patient listener hai.
+Uske required local modules/dependencies bhi available hone chahiye.
+
+==================================================
+5. LAPTOP SE PHONE CONNECTION TEST
+==================================================
+
+Maan lo laptop IP hai:
+
+192.168.1.40
+
+Phone Termux mein:
+
+curl http://192.168.1.40:9876/health
+
+Agar response aa raha hai = phone laptop ke AASPAS proxy tak pahunch raha hai.
+
+Agar response nahi aa raha:
+- Same Wi-Fi check karo
+- Laptop IP check karo
+- Windows Firewall check karo
+- Proxy port 9876 check karo
+
+==================================================
+6. PATIENT BROWSER PHONE PAR KHOLNA
+==================================================
+
+PATIENT/PERSON LOGIN TERMUX MEIN NAHI HOGA.
+
+Phone ke Chrome/browser mein:
+
+http://192.168.1.40:5500/#/login
+
+(192.168.1.40 ki jagah actual laptop IPv4 use karna hai.)
+
+Then:
+
+My Health
+→ Meri Sehat
+→ Sehat Sankalan
+
+Complete:
+
+Current concern
+→ Adaptive questions
+→ Relevant history
+→ Medicines
+→ Reports / Voice / OCR where applicable
+→ Review
+→ Confirm for Doctor
+
+Patient ka clinical context backend mein save hoga.
+
+==================================================
+7. TERMUX MEIN AASPAS LISTENER
+==================================================
+
+Pehle listener ko MANUALLY TEST karo.
+
+Project directory:
+
+cd ~/sehat_sutra
+
+Then:
+
+python patient_listener.py
+
+Agar microphone permission maange toh ALLOW karo.
+
+AASPAS listener ka flow:
+
+19.2 kHz ultrasonic detection
+→ Proximity detected
+→ Challenge request
+→ HMAC-SHA256 response
+→ Backend verification
+→ Arrival Verified
+
+IMPORTANT:
+Ultrasonic signal khud identity proof nahi hai.
+Ultrasonic = proximity trigger
+HMAC-SHA256 = identity verification
+
+==================================================
+8. PHONE SCREEN OFF TEST
+==================================================
+
+Manual listener test successful hone ke baad phone ko doctor-room/proximity area mein le jao.
+
+Phir screen lock/off karke test karo.
+
+Goal:
+Phone background mein listener chala sake aur physical ultrasonic signal detect kar sake.
+
+==================================================
+9. TERMUX AUTO-START — ONE TIME SETUP
+==================================================
+
+Termux:Boot app install karo.
+
+Boot script location:
+
+~/.termux/boot/start_aaspas_listener.sh
+
+Create:
+
+mkdir -p ~/.termux/boot
+
+nano ~/.termux/boot/start_aaspas_listener.sh
+
+Script ko ye kaam karne chahiye:
+
+termux-wake-lock
+→ network ka wait
+→ laptop proxy ka wait
+→ patient_listener.py start
+→ duplicate listener prevent
+→ crash ke baad restart
+→ bounded retry/backoff
+→ Wi-Fi reconnect handling
+→ logs
+
+Then:
+
+chmod +x ~/.termux/boot/start_aaspas_listener.sh
+
+Termux:Boot ko ek baar manually open karke initialise/test karo.
+
+Then PHONE REBOOT karo.
+
+Reboot ke baad Termux manually open nahi karna.
+
+==================================================
+10. FINAL PATIENT + AASPAS TEST
+==================================================
+
+Phone aur laptop same Wi-Fi par.
+
+Phone browser:
+
+http://<LAPTOP_IP>:5500/#/login
+
+Patient login karega.
+
+Sehat Sankalan complete karega.
+
+Confirm for Doctor karega.
+
+Uske baad Termux listener background mein running rahega.
+
+Phone screen LOCK/OFF kar sakte ho.
+
+Person physically doctor-room ke paas jayega.
+
+Expected:
+
+Ultrasonic Detection
+→ Cryptographic Verification
+→ PATIENT DETECTED
+→ ARRIVAL VERIFIED
+
+Doctor dashboard par:
+
+Deepesh Chauhan
+Age 20
+Token GM-18
+
+→ Open Clinical Story
+
+==================================================
+11. DOCTOR SIDE — LAPTOP
+==================================================
+
+Doctor laptop browser mein:
+
+http://127.0.0.1:5500/#/login
+
+Doctor Command Center:
+
+AASPAS Scanning
+→ Patient Detected
+→ Arrival Verified
+→ Patient ID Card
+→ Open Clinical Story
+
+Clinical Story mein priority:
+
+Why are they here today?
+→ Today's symptoms
+→ Relevant medical history
+→ Relevant medicines
+→ Relevant reports/vitals
+→ Safety / Needs Review items
+→ Longitudinal history
+
+POORI medical history ko blindly dump nahi karna.
+Current complaint ke according RELEVANT history prominently dikhani hai.
+
+==================================================
+12. CONSULTATION
+==================================================
+
+Doctor:
+
+Start Consultation
+
+Then:
+
+Consent
+→ Conversation / Recording
+→ STT Transcript
+→ Structured Doctor Notes
+→ AI Clinical Draft
+→ DOCTOR REVIEW + EDIT
+→ Clinical Assessment
+→ Doctor-approved Medications
+→ Investigations / Orders
+→ Doctor Instructions
+→ Final Review + Attestation
+→ Finalize
+→ Sehat Timeline
+
+IMPORTANT:
+AI independently final diagnosis/prescription nahi karega.
+Final clinical authority doctor ki hogi.
+
+==================================================
+13. FINAL HACKATHON DEMO
+==================================================
+
+PHONE:
+Reboot
+→ Termux manually OPEN nahi karna
+→ AASPAS listener auto-start
+→ Phone screen OFF / locked
+
+LAPTOP:
+
+.\start_demo.ps1
+
+Then:
+
+Backend
+→ Frontend
+→ AASPAS Proxy
+→ Ultrasonic Beacon
+→ Phone Listener
+→ Physical Detection
+→ HMAC Verification
+→ Arrival Verified
+→ Clinical Story
+→ Doctor Consultation
+
+FINAL GOAL:
+
+ONE LAPTOP COMMAND
++
+ZERO DEMO-TIME PHONE COMMANDS
++
+REAL ULTRASONIC DETECTION
++
+REAL CRYPTOGRAPHIC VERIFICATION
++
+REAL DOCTOR ARRIVAL UPDATE
+
+AASPAS ko simulation se replace mat karna.
+Existing working architecture preserve karna.
