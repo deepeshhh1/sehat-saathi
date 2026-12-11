@@ -205,10 +205,10 @@
     try {
       return new Intl.DateTimeFormat("en-IN", {
         day: "numeric", month: "short", year: "numeric",
-        hour: "2-digit", minute: "2-digit"
-      }).format(new Date(isoStr));
+        hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata"
+      }).format(new Date(/T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(isoStr) || !isoStr.includes("T") ? isoStr : isoStr + "Z"));
     } catch {
-      return isoStr;
+      return "Time not recorded";
     }
   }
 
@@ -593,7 +593,7 @@
         </div>
         <div class="rx-header-main">
           <div class="rx-patient-meta">
-            <div class="eyebrow">Civil Hospital Kangra · OPD General Medicine</div>
+            <div class="eyebrow">Kangra District Hospital · OPD General Medicine</div>
             <h1 class="rx-patient-title">${esc(pInfo.name)}</h1>
             <div class="rx-patient-sub">
               <span><b>UHID:</b> ${esc(pInfo.uhid)}</span>
@@ -602,7 +602,7 @@
               <span>·</span>
               <span><b>OPD Token:</b> <mark class="token-chip">${esc(token)}</mark></span>
               <span>·</span>
-              <span><b>Consultation:</b> <span class="tag ${c.status === "COMPLETED" ? "ok" : "warn"}">${esc(c.status)}</span></span>
+              <span><b>Consultation:</b> <span class="tag ${c.status === "COMPLETED" ? "ok" : "warn"}">${esc(c.status === "IN_PROGRESS" ? "In progress" : c.status.toLowerCase())}</span></span>
             </div>
           </div>
           <div class="rx-header-actions">
@@ -854,7 +854,7 @@
             </div>
 
             <div class="form-actions">
-              <button type="submit" class="button small">+ Add Medication to Prescription</button>
+              <button type="submit" class="button small" disabled>+ Add Medication to Prescription</button>
             </div>
           </form>
         </section>
@@ -1168,7 +1168,7 @@
           <!-- Attestation & Signature Block -->
           <footer class="rx-doc-footer">
             <div class="rx-footer-note">
-              <small>This electronic prescription is authored, verified, and sealed by the attending doctor at Civil Hospital Kangra. It is an immutable legal medical document.</small>
+              <small>This electronic prescription is authored, verified, and sealed by the attending doctor at Kangra District Hospital. It is an immutable legal medical document.</small>
             </div>
             <div class="rx-signature-block">
               <div class="signature-stamp">✓ CLINICALLY VERIFIED</div>
@@ -1241,6 +1241,7 @@
           document.getElementById("rx-input-duration").value = med.duration;
           document.getElementById("rx-input-quantity").value = med.quantity;
           document.getElementById("rx-input-instructions").value = med.instructions;
+          document.getElementById("rx-input-medicine").dispatchEvent(new Event("input", {bubbles:true}));
           syncPendingMedicineDraft(patient.id);
         }
         return;
@@ -1386,11 +1387,22 @@
       }
     });
 
-    // Add Medication Form submit
-    root.querySelector("[data-rx-add-med-form]")?.addEventListener("submit", async e => {
+    const medForm = root.querySelector("[data-rx-add-med-form]");
+    const medicineInput = medForm?.elements.namedItem("medicine");
+    const addMedicineButton = medForm?.querySelector('button[type="submit"]');
+    const updateMedicineButton = () => {
+      if (addMedicineButton) addMedicineButton.disabled = !medicineInput?.value.trim();
+    };
+    medicineInput?.addEventListener("input", updateMedicineButton);
+    updateMedicineButton();
+
+    medForm?.addEventListener("submit", async e => {
       e.preventDefault();
       const form = e.currentTarget;
       const data = Object.fromEntries(new FormData(form));
+      data.medicine = data.medicine.trim();
+      if (!data.medicine) return;
+      addMedicineButton.disabled = true;
       try {
         await addItem(patient, data);
         const rxDraft = localDrafts[patient.id];
@@ -1401,6 +1413,8 @@
         rerender();
       } catch (err) {
         alert("Error adding medication: " + err.message);
+      } finally {
+        updateMedicineButton();
       }
     });
 

@@ -27,7 +27,7 @@ def run_tests():
     # TEST 1: Patient starts pre-consultation
     # ---------------------------------------------------------
     print("\n[TEST 1] Patient starts pre-consultation...")
-    res = client.post("/api/preconsultation/start", json={"patient_id": "p-ramesh"}, headers=headers_ramesh)
+    res = client.post("/api/preconsultation/start", json={"patient_id": "p-ramesh", "restart": True}, headers=headers_ramesh)
     assert res.status_code == 200, f"Start failed: {res.text}"
     start_data = res.json()
     conv_id = start_data["conversation_id"]

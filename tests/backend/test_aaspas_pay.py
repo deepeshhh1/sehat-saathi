@@ -83,7 +83,7 @@ def test_aaspas_pay_full_flow():
     assert intent["expires_at"] is not None
     assert intent["expires_in_seconds"] is not None and intent["expires_in_seconds"] > 800
     assert intent["doctor_name"] == "Dr. Divya Mehta"
-    assert intent["clinic_name"] == "Civil Hospital Kangra"
+    assert intent["clinic_name"] == "Kangra District Hospital"
     assert intent["consultation_label"].startswith("General Medicine Consultation")
     
     # 4. Progress stage: WAITING_FOR_PHONE

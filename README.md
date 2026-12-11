@@ -227,7 +227,7 @@ Tests use isolated databases, mocked AI and synthetic data. They never play audi
 
 ## Deployment
 
-The live demo runs on Vercel: the static frontend is served from `frontend/` (see rewrites in `vercel.json`) and `api/[...path].py` exposes the FastAPI app as a serverless function. Demo data is seeded into an ephemeral SQLite file on cold start, so demo state resets when the instance recycles. `SEHAT_SAATHI_SECRET_KEY` must be set in the Vercel project environment.
+The live demo runs on Vercel: the static frontend is served from `frontend/` (see rewrites in `vercel.json`) and `api/index.py` exposes the FastAPI app as a serverless function. Set `SEHAT_SAATHI_DATABASE_URL` to shared PostgreSQL for durable demo state across Vercel instances. See [hosted database setup](backend/README.md#hosted-demo-database). `SEHAT_SAATHI_SECRET_KEY` must be set in the Vercel project environment.
 
 ## Notes and limits
 

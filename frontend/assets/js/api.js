@@ -39,12 +39,18 @@
     } catch {
       data = { detail: "Unexpected server response" };
     }
+    if (response.status === 401 && path === "/auth/login") {
+      throw Object.assign(new Error("Invalid email or password"), { status: 401 });
+    }
     if (response.status === 401) {
       clear();
       location.hash = "#/login";
       throw new Error("Session expired. Please sign in again.");
     }
-    if (!response.ok) throw Object.assign(new Error(data.detail || "Request failed"), { status: response.status });
+    if (!response.ok) {
+      const detail = Array.isArray(data.detail) ? data.detail.map(issue => issue.msg).filter(Boolean).join(" · ") : data.detail;
+      throw Object.assign(new Error(detail || "Request failed"), { status: response.status });
+    }
     return data;
   }
 

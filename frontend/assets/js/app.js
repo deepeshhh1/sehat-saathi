@@ -27,7 +27,19 @@
     }
     return String(val);
   };
-  const safe = value => extractText(value, "").replace(/[&<>"]/g, char => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[char]));
+  const istTime = new Intl.DateTimeFormat("en-IN", {dateStyle:"medium", timeStyle:"short", timeZone:"Asia/Kolkata"});
+  const presentText = value => {
+    const text = extractText(value);
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text)) {
+      const stamp = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/.test(text) ? text : text + "Z");
+      if (Number.isFinite(stamp.getTime())) return istTime.format(stamp);
+    }
+    if (text === "UNKNOWN") return "Not recorded";
+    return /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(text)
+      ? text.replaceAll("_", " ").toLowerCase().replace(/^./, char => char.toUpperCase())
+      : text;
+  };
+  const safe = value => presentText(value).replace(/[&<>"]/g, char => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[char]));
   const enc = value => encodeURIComponent(value ?? "");
   const patientById = id => D.patients.find(item => item.id === id) || null;
   const displayReportTitle = report => extractText(D.getDisplayReportTitle ? D.getDisplayReportTitle(report) : (report?.displayTitle || report?.reportType || report?.observations?.[0]?.test || "Clinical report"));
@@ -48,7 +60,18 @@
     }
   };
   const age = dob => Math.floor((new Date() - new Date(dob)) / 31557600000);
-  const routeFor = (patientId, page = "dashboard") => `#/patient/${enc(patientId)}/${page}`;
+  const routeFor = (patientId, page = "dashboard") =>
+    API?.session?.user?.role === "DOCTOR"
+      ? `#/doctor/patients/${enc(patientId)}/clinical-story${/^(visits|medications)\//.test(page) ? "/" + page : ""}`
+      : `#/${API?.session?.user?.role === "CAREGIVER" ? "caregiver" : "patient"}/${enc(patientId)}/${page}`;
+  let patientArrival = null;
+  let patientArrivalTimer;
+  function currentMedicines(items) {
+    const eligible = items.filter(item => ["CURRENT", "NEEDS_VERIFICATION"].includes(item.status));
+    return [...new Map(eligible.slice().reverse().map(item => [
+      (item.canonicalName || item.originalWording || item.id).trim().toLowerCase(), item
+    ])).values()].reverse();
+  }
   const state = { patientId: "p-ramesh", doctorPresenceByPatient: {} }; // URL/API identity is authoritative; no patient selector is persisted.
   let lastRenderedRoute = null;
 
@@ -71,7 +94,7 @@
   }
 
   function tag(value) {
-    const text = String(value || "UNKNOWN").replaceAll("_", " ");
+    const text = presentText(value || "UNKNOWN");
     const cls = /MATCHES|VERIFIED|CURRENT|CONFIRMED|COMPLETED|NORMAL/.test(value) ? "ok" : /UNRESOLVED|NEEDS|UNKNOWN|PENDING/.test(value) ? "warn" : "neutral";
     return `<span class="tag ${cls}">${safe(text)}</span>`;
   }
@@ -151,34 +174,27 @@
     };
     document.addEventListener("keydown", onEscape);
   }
-  function navLink(pid, page, label, symbol, active) { return `<a class="nav-link ${active ? "active" : ""}" href="${routeFor(pid,page)}"><span class="nav-symbol">${symbol}</span>${label}</a>`; }
+  function navLink(pid, page, label, symbol, active) { return `<a class="nav-link ${active ? "active" : ""}" ${active ? 'aria-current="page"' : ""} href="${routeFor(pid,page)}"><span class="nav-symbol">${symbol}</span>${label}</a>`; }
   function shell(patient, active, content) {
+    if (API?.session?.user?.role === "CAREGIVER") {
+      return caregiverShell(patient, active === "timeline" || active === "detail" ? "history" : active, content);
+    }
+    if (API?.session?.user?.role === "DOCTOR") {
+      return modeShell("Doctor", "clinical-stories", doctorLinks, content);
+    }
     const dp = patient;
     const routes = ["dashboard","timeline","visits","prescriptions","reports","medications","reconciliation","family","hospitals","doctors","appointment","preconsultation","payments","health-pulse"];
-    const links = [["dashboard","Home","⌂"],["health-pulse","Health Pulse","◒"],["visits","Visits","□"],["timeline","My Health","⌁"],["reports","Reports","▤"],["payments","Payments","₹"],["family","Profile","👤"]];
-    const isPatientUser = API?.session?.user?.role === "PATIENT";
-    const switcherHtml = isPatientUser ? `
-      <div class="patient-profile-badge">
-        <div>HEALTH PROFILE</div>
-        <div>${safe(dp.name)}</div>
-        <div>UHID: ${safe(dp.uhid)} · Token GM-18</div>
-      </div>
-    ` : `
-      <div class="patient-switcher"><label for="patient-select">Viewing health story</label><select id="patient-select" aria-label="Choose patient profile">${D.patients.map(p => `<option value="${p.id}" ${p.id === patient.id ? "selected" : ""}>${safe(p.name)} · ${safe(p.uhid)}</option>`).join("")}</select></div>
-    `;
-    const sideNoteHtml = isPatientUser ? `
-      <div class="side-note"><b>Civil Hospital Kangra</b><br>General Medicine OPD · Token GM-18<br><br>Official digital health portal for patient longitudinal records, prescriptions, and intake.</div>
-    ` : `
-      <div class="side-note"><b>Civil Hospital Kangra</b><br><a href="#/doctor/overview">Switch to Doctor Mode</a><br><br>Clinical evaluation.</div>
-    `;
-    return `<div class="app-shell"><aside class="sidebar"><div class="brand"><div class="brand-mark">✚</div><div><strong>Sehat Saathi</strong><small>Har Kadam, Behtar Sehat Ki Ore</small></div></div>${switcherHtml}<div class="nav-group"><p class="nav-label">Meri Sehat</p>${links.map(([page,label,symbol]) => navLink(patient.id,page,label,symbol,active === page || (active === "detail" && routes.includes(page) && location.hash.includes(`/${page}/`)))).join("")}</div>${sideNoteHtml}</aside><div class="main-shell"><header class="topbar"><div class="crumbs">Meri Sehat <span aria-hidden="true">/</span> <b>${safe(dp.name)}</b></div><div class="top-actions"><span class="demo-badge" style="background:#EFF6FF;color:#0D6AAF;border:1px solid #BFDBFE">PATIENT PORTAL</span><div class="avatar" style="background:#0D6AAF;color:#fff" aria-label="Profile avatar">${safe(dp.name.split(" ").map(part => part[0]).join("").slice(0,2))}</div></div></header><main id="main-content" class="content" tabindex="-1">${content}</main></div><nav class="mobile-nav" aria-label="Mobile navigation">${[["dashboard","Home","⌂"],["health-pulse","Pulse","◒"],["visits","Visits","□"],["timeline","Health","⌁"],["payments","Payments","₹"]].map(([page,label,symbol]) => `<a href="${routeFor(patient.id,page)}"><span>${symbol}</span>${label}</a>`).join("")}</nav></div>`;
+    const links = [["dashboard","Home","⌂"],["health-pulse","Health Pulse","◒"],["visits","Visits","□"],["timeline","My Health","⌁"],["reports","Reports","▤"],["payments","Payments","₹"],["profile","Profile","👤"]];
+    const switcherHtml = `<div class="patient-profile-badge"><div>${safe(dp.name)}</div><div>UHID ${safe(dp.uhid)}</div></div>`;
+    const sideNoteHtml = `<div class="side-note"><b>Kangra District Hospital</b></div>`;
+    return `<div class="app-shell"><aside class="sidebar"><div class="brand"><div class="brand-mark">✚</div><div><strong>Sehat Saathi</strong><small>Har Kadam, Behtar Sehat Ki Ore</small></div></div>${switcherHtml}<div class="nav-group" aria-label="Patient navigation">${links.map(([page,label,symbol]) => navLink(patient.id,page,label,symbol,active === page || (active === "detail" && routes.includes(page) && location.hash.includes(`/${page}/`)))).join("")}</div>${sideNoteHtml}</aside><div class="main-shell"><header class="topbar"><div class="crumbs">Meri Sehat <span aria-hidden="true">/</span> <b>${safe(dp.name)}</b></div><div class="top-actions"><span class="demo-badge" style="background:#EFF6FF;color:#0D6AAF;border:1px solid #BFDBFE">PATIENT PORTAL</span><a class="avatar" style="background:#0D6AAF;color:#fff" aria-label="Profile settings" href="${routeFor(patient.id,"profile")}">${safe(dp.name.split(" ").map(part => part[0]).join("").slice(0,2))}</a></div></header><main id="main-content" class="content" tabindex="-1">${content}</main></div><nav class="mobile-nav" aria-label="Mobile navigation">${[["dashboard","Home","⌂"],["health-pulse","Pulse","◒"],["visits","Visits","□"],["timeline","Health","⌁"],["payments","Payments","₹"]].map(([page,label,symbol]) => `<a href="${routeFor(patient.id,page)}"><span>${symbol}</span>${label}</a>`).join("")}</nav></div>`;
   }
   function dashboard(patient) {
     const dp = patient;
-    const r = patientRecords(patient.id); const appt = r.appointments[0]; const currentMeds = r.meds.filter(m => m.status === "CURRENT" || m.status === "NEEDS_VERIFICATION");
+    const r = patientRecords(patient.id); const appt = r.appointments[0]; const currentMeds = currentMedicines(r.meds);
     const latestReport = r.reports[0];
-    const glycaemicObservation = r.reports.flatMap(report => report.observations || []).find(observation => /hba1c/i.test(observation?.test || ""))
-      || D.reports.flatMap(report => report.observations || []).find(observation => report.patientId === patient.id && /hba1c/i.test(observation?.test || ""));
+    const glycaemicObservation = r.reports.flatMap(report => report.observations || [])
+      .find(observation => /hba1c/i.test(observation?.test || "") && observation.value && observation.value !== "Not recorded");
     const firstName = (dp.name || "—").split(" ")[0];
     const pre = r.preconsultations[0];
     const intakeConfirmed = !!(pre && (pre.status === "CONFIRMED" || pre.status === "PATIENT_CONFIRMED"));
@@ -188,14 +204,17 @@
       <section class="sutra-visit-card">
         <div class="eyebrow" style="color:var(--sutra-brand);font-weight:750">SYNTHETIC DEMO APPOINTMENT</div>
         <h3>${safe(doctorById(appt?.doctorId).name || "Dr. Divya Mehta")}</h3>
-        <div class="sutra-visit-sub">General Medicine OPD · Room 4B · Civil Hospital Kangra</div>
+        <div class="sutra-visit-sub">General Medicine OPD · Room 4B · Kangra District Hospital</div>
         <div class="sutra-token-row">
           <span class="sutra-token-pill">Token GM-18</span>
           <span class="sutra-visit-time">${safe(appt?.date ? `${date(appt.date)} · ${appt.time || "Time pending"}` : "Schedule pending")}</span>
         </div>
         <div class="sutra-visit-status">
           <span class="presence-dot pulse-dot" style="display:inline-block;width:7px;height:7px;background:#B45309;border-radius:50%"></span>
-          ${intakeConfirmed ? "Intake complete · waiting for check-in" : "Waiting for AASPAS Check-In"}
+          ${patientArrival?.present ? "Arrival verified" : "Waiting for check-in"}
+        </div>
+        <div>
+          ${patientArrival?.demo_mode && !patientArrival.present ? demoCheckinHtml(patientArrival, patient.id) : ""}
         </div>
         <a class="button secondary" style="font-size:12.5px;padding:6px 12px;margin-top:auto" href="${routeFor(patient.id,`appointment/${appt?.id || ""}`)}">View appointment details →</a>
       </section>
@@ -203,8 +222,8 @@
 
     return shell(patient,"dashboard", `
       <div class="sutra-patient-header">
-        <h1>Good morning, ${safe(firstName)} 👋</h1>
-        <p>UHID ${safe(dp.uhid)} · OPD Token GM-18 · Civil Hospital Kangra</p>
+        <h1>Good ${new Date().getHours() < 12 ? "morning" : new Date().getHours() < 17 ? "afternoon" : "evening"}, ${safe(firstName)}</h1>
+        <p>UHID ${safe(dp.uhid)} · OPD Token GM-18 · Kangra District Hospital</p>
       </div>
 
       <div class="sutra-prep-visit-grid">
@@ -215,10 +234,10 @@
           <div class="patient-story-steps" aria-label="Visit preparation progress">
             <div class="patient-story-step ${intakeConfirmed ? "is-complete" : "is-current"}"><span>01</span><div><b>Tell us what’s happening</b><small>${intakeConfirmed ? "Captured" : "A few guided questions"}</small></div></div>
             <div class="patient-story-step ${intakeConfirmed ? "is-complete" : ""}"><span>02</span><div><b>Add relevant context</b><small>${intakeConfirmed ? "Organized with your story" : "Medicines and history, when relevant"}</small></div></div>
-            <div class="patient-story-step ${intakeConfirmed ? "is-current" : ""}"><span>03</span><div><b>Ready for your doctor</b><small>${intakeConfirmed ? "Waiting for arrival check-in" : "Confirm before sharing"}</small></div></div>
+            <div class="patient-story-step ${intakeConfirmed ? "is-current" : ""}"><span>03</span><div><b>Ready for your doctor</b><small>${intakeConfirmed ? (patientArrival?.present ? "Arrival verified" : "Waiting for check-in") : "Confirm before sharing"}</small></div></div>
           </div>
           <div class="sutra-prep-actions">
-            <a class="button" href="${routeFor(patient.id,"preconsultation")}/start-${Date.now()}" style="background:var(--sutra-brand);padding:11px 20px;font-size:14px">${intakeConfirmed ? "Review your story →" : intakeCtaLabel}</a>
+            <a class="button" href="${routeFor(patient.id,"preconsultation")}" style="background:var(--sutra-brand);padding:11px 20px;font-size:14px">${intakeConfirmed ? "Review your story →" : intakeCtaLabel}</a>
           </div>
         </section>
         ${todayVisitHtml}
@@ -238,9 +257,9 @@
             <div class="sutra-metric-desc">${glycaemicObservation ? "Structured lab observation; verification state remains available in Reports." : latestReport ? `${safe(date(latestReport.date))} · ${safe(latestReport.facility || "Facility not recorded")}` : "No report currently available."}</div>
           </div>
           <div class="sutra-metric-card">
-            <div class="sutra-metric-val" style="color:var(--sutra-brand-teal)">10</div>
+            <div class="sutra-metric-val" style="color:var(--sutra-brand-teal)">${r.visits.filter(visit => visit.status === "COMPLETED").length}</div>
             <div class="sutra-metric-label">Prior Visits on Record</div>
-            <div class="sutra-metric-desc">Longitudinal history since 2022</div>
+            <div class="sutra-metric-desc">Completed care encounters</div>
           </div>
         </div>
       </div>
@@ -313,7 +332,7 @@
     });
     r.meds.forEach(item => events.push({date:item.assertedAt,type:"Medication",title:`${item.status.replaceAll("_"," ")}: ${item.originalWording}`,href:routeFor(patient.id,`medications/${enc(item.canonicalName || item.id)}`),sourceId:item.sourceId,status:item.verificationStatus}));
     r.vitals.forEach(item => events.push({date:item.date,type:"Vital",title:`${item.type}: ${item.value} ${item.unit}`,href:"",sourceId:item.sourceId,status:item.status}));
-    return shell(patient,"timeline", pageHead("SEHAT TIMELINE", "Your health journey over time", "A continuous, source-verified chronological record of care encounters, medications, and laboratory tests.") + `<div class="card"><div class="filter-note">Timeline is filtered to <b>${safe(dp.name)}</b> only. Source dates are retained as supplied in the clinical record.</div><div class="timeline">${events.sort((a,b) => b.date.localeCompare(a.date)).map(e => `<article class="timeline-item"><div class="timeline-date">${date(e.date)} · ${safe(e.type)}</div>${e.href ? `<a href="${e.href}">${safe(e.title)}</a>` : `<b>${safe(e.title)}</b>`}<div class="record-state">${tag(e.status)}</div>${e.sourceId ? sourceMarkup(e.sourceId) : e.type === "Prescription" ? `<span class="meta">Prescription record: ${safe(e.sourceReference || "Civil Hospital Kangra OPD")}</span>` : e.type === "Visit" ? `<span class="meta">Encounter record · Civil Hospital Kangra OPD</span>` : `<span class="meta">Clinical record on file</span>`}</article>`).join("") || empty("No timeline events yet.")}</div></div>`);
+    return shell(patient,"timeline", pageHead("SEHAT TIMELINE", "Your health journey over time", "A continuous, source-verified chronological record of care encounters, medications, and laboratory tests.") + `<div class="card"><div class="filter-note">Timeline is filtered to <b>${safe(dp.name)}</b> only. Source dates are retained as supplied in the clinical record.</div><div class="timeline">${events.sort((a,b) => b.date.localeCompare(a.date)).map(e => `<article class="timeline-item"><div class="timeline-date">${date(e.date)} · ${safe(e.type)}</div>${e.href ? `<a href="${e.href}">${safe(e.title)}</a>` : `<b>${safe(e.title)}</b>`}<div class="record-state">${tag(e.status)}</div>${e.sourceId ? sourceMarkup(e.sourceId) : e.type === "Prescription" ? `<span class="meta">Prescription record: ${safe(e.sourceReference || "Kangra District Hospital OPD")}</span>` : e.type === "Visit" ? `<span class="meta">Encounter record · Kangra District Hospital OPD</span>` : `<span class="meta">Clinical record on file</span>`}</article>`).join("") || empty("No timeline events yet.")}</div></div>`);
   }
   function visitsPage(patient) { const visits = patientRecords(patient.id).visits; return shell(patient,"visits", pageHead("Care encounters", "Visits", "Open a visit to see its available record, linked sources, and related items.") + `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Reason for visit</th><th>Hospital & clinician</th><th>Record status</th></tr></thead><tbody>${visits.map(v => `<tr><td>${date(v.date)}</td><td><a class="table-link" href="${routeFor(patient.id,`visits/${v.id}`)}">${safe(v.reason)}</a></td><td>${safe(hospitalById(v.hospitalId).name)}<br><span class="meta">${safe(doctorById(v.doctorId).name)}</span></td><td>${tag(v.status)}</td></tr>`).join("")}</tbody></table></div>`); }
   function visitDetail(patient, visitId) {
@@ -344,7 +363,7 @@
     return shell(patient, "detail", `
       <div class="patient-rx-page">
         <a class="back" href="${routeFor(patient.id, "prescriptions")}">← My Prescriptions</a>
-        ${pageHead("Official Medical Document", "Your Prescription", "Civil Hospital Kangra · General Medicine OPD")}
+        ${pageHead("Official Medical Document", "Your Prescription", "Kangra District Hospital · General Medicine OPD")}
         
         <div class="rx-print-actions" style="margin-bottom:18px">
           <button type="button" class="button" onclick="window.print()">🖨️ Print / Download Copy</button>
@@ -457,7 +476,7 @@
 
           <footer class="rx-doc-footer">
             <div class="rx-footer-note">
-              <small>Prescription issued at Civil Hospital Kangra. For queries, visit the General Medicine OPD during clinic hours (9:00 AM – 2:00 PM).</small>
+              <small>Prescription issued at Kangra District Hospital. For queries, visit the General Medicine OPD during clinic hours (9:00 AM – 2:00 PM).</small>
             </div>
             <div class="rx-signature-block">
               <div class="signature-stamp">✓ CLINICALLY VERIFIED</div>
@@ -475,12 +494,12 @@
   function medicationGroups(patient) { const meds = patientRecords(patient.id).meds; return [...new Map(meds.map(m => [m.canonicalName || m.id, meds.filter(x => (x.canonicalName || x.id) === (m.canonicalName || m.id))])).entries()]; }
   function medicationState(patient, key) { return patientRecords(patient.id).reconciliations.find(r => r.medicationKey === String(key).toLowerCase()) || patientRecords(patient.id).reconciliations.find(r => r.assertionIds.some(id => id === key)); }
   function medicationsPage(patient) { const groups = medicationGroups(patient); return shell(patient,"medications", pageHead("Medication story", "Medicines", "Reported use, prescription assertions, and reconciliation remain separate and source-linked.") + `<div class="grid">${groups.map(([key, assertions]) => { const latest=assertions[0]; const reconciliation = D.reconciliations.find(r => r.patientId === patient.id && r.assertionIds.some(id => assertions.some(a => a.id === id))); return `<section class="card"><div class="med-summary"><div><a class="table-link" href="${routeFor(patient.id,`medications/${enc(key)}`)}">${safe(latest.canonicalName || latest.originalWording)}</a><p class="subtle">${latest.canonicalName ? `Normalized identity: ${safe(latest.canonicalName)}` : "Identity remains unknown — original wording preserved."}</p></div>${tag(reconciliation?.state || latest.status)}</div><div class="meta">${assertions.length} dated assertion${assertions.length === 1 ? "" : "s"} · latest ${date(latest.assertedAt)}</div></section>`; }).join("") || empty("No medication assertions recorded.")}</div>`); }
-  function medicationDetail(patient, key) { const decoded = decodeURIComponent(key); const assertions = patientRecords(patient.id).meds.filter(m => (m.canonicalName || m.id) === decoded); if (!assertions.length) return missing(patient,"Medication", "medications"); const rec = D.reconciliations.find(r => r.patientId === patient.id && r.assertionIds.some(id => assertions.some(a => a.id === id))); const unknown = assertions.some(m => !m.canonicalName); const title = assertions[0].canonicalName || assertions[0].originalWording; return shell(patient,"detail", `<a class="back" href="${routeFor(patient.id,"medications")}">← All medicines</a>${pageHead("Medication history", title, unknown ? "Unknown product identity — review required" : "Longitudinal assertion history")}${unknown ? `<div class="notice"><h3>Identity not verified</h3><p>The patient’s original wording is retained. No normalized medicine identity, interaction statement, safety claim, or external evidence is attached.</p></div>` : ""}<div class="detail-layout" style="margin-top:18px"><section class="card"><div class="detail-title"><h2>Assertions over time</h2><p class="subtle">Reported use and prescribed use are shown as distinct dated assertions.</p></div>${assertions.map(m => `<article class="card" style="padding:16px;margin:12px 0;background:#fbfdfd"><div class="med-summary"><div><h3>${safe(m.originalWording)}</h3><p class="meta">${date(m.assertedAt)} · ${safe(m.category.replaceAll("_"," "))}</p></div>${tag(m.status)}</div><div class="kv"><b>Normalized identity</b><span>${m.canonicalName ? safe(m.canonicalName) : "UNKNOWN / NEEDS VERIFICATION"}</span></div><div class="kv"><b>Dose</b><span>${safe(m.dose)}</span></div><div class="kv"><b>Frequency</b><span>${safe(m.frequency)}</span></div><div class="kv"><b>Duration</b><span>${safe(m.duration)}</span></div><div class="kv"><b>Recognition confidence</b><span>${m.recognitionConfidence === 0 ? "Not established" : `${m.recognitionConfidence * 100}%`}</span></div><div class="kv"><b>Verification</b><span>${tag(m.verificationStatus)}</span></div>${sourceMarkup(m.sourceId)}</article>`).join("")}</section><aside class="stack"><section class="card"><h2>Deterministic reconciliation</h2>${rec ? `<p>${safe(rec.explanation)}</p><div class="record-state">${tag(rec.state)}${tag(rec.evidenceStrength)}</div><div class="kv"><b>Review required</b><span>${rec.reviewRequired ? "Yes" : "No"}</span></div><div class="kv"><b>Recognition confidence</b><span>${rec.recognitionConfidence === 0 ? "Not established" : `${rec.recognitionConfidence * 100}%`}</span></div>` : `<p class="subtle">No reconciliation record exists for this medication assertion group.</p>`}</section></aside></div>`); }
+  function medicationDetail(patient, key) { const decoded = decodeURIComponent(key); const assertions = patientRecords(patient.id).meds.filter(m => (m.canonicalName || m.id) === decoded); if (!assertions.length) return missing(patient,"Medication", "medications"); const rec = D.reconciliations.find(r => r.patientId === patient.id && r.assertionIds.some(id => assertions.some(a => a.id === id))); const unknown = assertions.some(m => !m.canonicalName); const title = assertions[0].canonicalName || assertions[0].originalWording; return shell(patient,"detail", `<a class="back" href="${routeFor(patient.id,"medications")}">← All medicines</a>${pageHead("Medication history", title, unknown ? "Unknown product identity — review required" : "Longitudinal assertion history")}${unknown ? `<div class="notice"><h3>Identity not verified</h3><p>The patient’s original wording is retained. No normalized medicine identity, interaction statement, safety claim, or external evidence is attached.</p></div>` : ""}<div class="detail-layout" style="margin-top:18px"><section class="card"><div class="detail-title"><h2>Assertions over time</h2><p class="subtle">Reported use and prescribed use are shown as distinct dated assertions.</p></div>${assertions.map(m => `<article class="card" style="padding:16px;margin:12px 0;background:#fbfdfd"><div class="med-summary"><div><h3>${safe(m.originalWording)}</h3><p class="meta">${date(m.assertedAt)} · ${safe(m.category.replaceAll("_"," "))}</p></div>${tag(m.status)}</div><div class="kv"><b>Normalized identity</b><span>${m.canonicalName ? safe(m.canonicalName) : "Needs verification"}</span></div><div class="kv"><b>Dose</b><span>${safe(m.dose)}</span></div><div class="kv"><b>Frequency</b><span>${safe(m.frequency)}</span></div><div class="kv"><b>Duration</b><span>${safe(m.duration)}</span></div><div class="kv"><b>Recognition confidence</b><span>${m.recognitionConfidence === 0 ? "Not established" : `${m.recognitionConfidence * 100}%`}</span></div><div class="kv"><b>Verification</b><span>${tag(m.verificationStatus)}</span></div>${sourceMarkup(m.sourceId)}</article>`).join("")}</section><aside class="stack"><section class="card"><h2>Deterministic reconciliation</h2>${rec ? `<p>${safe(rec.explanation)}</p><div class="record-state">${tag(rec.state)}${tag(rec.evidenceStrength)}</div><div class="kv"><b>Review required</b><span>${rec.reviewRequired ? "Yes" : "No"}</span></div><div class="kv"><b>Recognition confidence</b><span>${rec.recognitionConfidence === 0 ? "Not established" : `${rec.recognitionConfidence * 100}%`}</span></div>` : `<p class="subtle">No reconciliation record exists for this medication assertion group.</p>`}</section></aside></div>`); }
   function hospitalsPage(patient) { return shell(patient,"hospitals", pageHead("Care directory", "Hospitals", "Hospital directory and OPD scheduling information.") + `<div class="grid">${D.hospitals.map(h => `<section class="card"><div class="section-head"><div><a class="table-link" href="${routeFor(patient.id,`hospitals/${h.id}`)}">${safe(h.name)}</a><p class="subtle">${safe(h.location)}</p></div>${tag("OPD")}</div><p class="meta">${safe(h.departments.join(" · "))}</p><p class="meta">OPD ${safe(h.opd.hours)} · ${safe(h.opd.tokenNote)}</p></section>`).join("")}</div>`); }
   function hospitalDetail(patient, hospitalId) { const hospital=hospitalById(hospitalId); if(hospital.missing) return missing(patient,"Hospital","hospitals"); const doctors=D.doctors.filter(d=>d.hospitalId===hospital.id); return shell(patient,"detail", `<a class="back" href="${routeFor(patient.id,"hospitals")}">← All hospitals</a>${pageHead("Hospital profile",hospital.name,hospital.location)}<div class="detail-layout"><section class="card"><div class="kv"><b>Departments</b><span>${safe(hospital.departments.join(" · "))}</span></div><div class="kv"><b>Services</b><span>${safe(hospital.services.join(" · "))}</span></div><div class="kv"><b>OPD</b><span>${safe(hospital.opd.hours)}</span></div><div class="kv"><b>Appointment note</b><span>${safe(hospital.opd.tokenNote)}</span></div></section><aside class="card"><h2>Doctors at this hospital</h2>${doctors.map(d=>`<div class="list-row"><div><a href="${routeFor(patient.id,`doctors/${d.id}`)}">${safe(d.name)}</a><div class="meta">${safe(d.specialty)}</div></div></div>`).join("") || empty("No doctor profile is listed.")}</aside></div>`); }
   function doctorsPage(patient) { return shell(patient,"doctors", pageHead("Care directory", "Doctors", "Clinician profiles and OPD schedules.") + `<div class="grid">${D.doctors.map(d=>`<section class="card"><a class="table-link" href="${routeFor(patient.id,`doctors/${d.id}`)}">${safe(d.name)}</a><p class="subtle">${safe(d.specialty)} · ${safe(hospitalById(d.hospitalId).name)}</p><p class="meta">${safe(d.experienceYears)} years experience · ${safe(d.opd.days)}, ${safe(d.opd.hours)}</p></section>`).join("")}</div>`); }
   function doctorDetail(patient, doctorId) { const doctor=doctorById(doctorId); if(doctor.missing) return missing(patient,"Doctor","doctors"); const hospital=hospitalById(doctor.hospitalId); const hospitalValue=hospital.missing?safe(hospital.name):`<a href="${routeFor(patient.id,`hospitals/${hospital.id}`)}">${safe(hospital.name)}</a>`; return shell(patient,"detail", `<a class="back" href="${routeFor(patient.id,"doctors")}">← All doctors</a>${pageHead("Doctor profile",doctor.name,`${doctor.specialty} · ${hospital.name}`)}<div class="detail-layout"><section class="card"><div class="kv"><b>Specialty</b><span>${safe(doctor.specialty)}</span></div><div class="kv"><b>Hospital</b><span>${hospitalValue}</span></div><div class="kv"><b>Experience</b><span>${doctor.experienceYears===null?"Not recorded":safe(doctor.experienceYears)+" years"}</span></div><div class="kv"><b>OPD</b><span>${safe(doctor.opd.days)} · ${safe(doctor.opd.hours)}</span></div><div class="kv"><b>Availability</b><span>${safe(doctor.opd.availability)}</span></div></section><aside class="notice"><h3>OPD Schedule</h3><p>Please arrive 15 minutes before your scheduled appointment time to complete check-in.</p></aside></div>`); }
-  function reconciliationPage(patient, doctorView=false) { const results=Reconciliation?Reconciliation.results(patient.id):[]; const action=doctorView?"This review is for the doctor; no clinical safety decision is made by the system.":"This page shows what your doctor may need to confirm. It does not provide medicine advice."; return shell(patient,"reconciliation",pageHead(doctorView?"Doctor medication review":"Medicine transparency","Medication reconciliation",action)+`<div class="grid">${results.map(r=>`<section class="card"><div class="med-summary"><div><h2>${safe(r.displayName)}</h2><p class="subtle">${r.normalizedIdentity?`Established identity: ${safe(r.normalizedIdentity)}`:"Your doctor needs to confirm this medicine name."}</p></div>${tag(r.state)}</div><p>${safe(r.reason)}</p><div class="record-state">${tag(r.latestStatus)}${tag(r.evidenceStrength)}${r.reviewRequired?tag("NEEDS_VERIFICATION"):""}${(r.conflictFlags||[]).map(tag).join("")}</div><details class="source-box"><summary>${r.assertions.length} source assertion${r.assertions.length===1?"":"s"}</summary>${r.assertions.map(a=>`<p><b>${safe(a.originalWording)}</b><br>${safe(a.context.replaceAll("_"," "))} · ${safe(a.sourceDate||"Date unknown")} · dose ${safe(a.dose)} · ${safe(a.frequency)}<br>${safe(a.verificationStatus.replaceAll("_"," "))}</p>`).join("")}</details>${doctorView&&r.reviewRequired?`<button class="button secondary" data-review-result="${safe(r.id)}">Acknowledge for review</button>`:""}</section>`).join("")||empty("No derived medication reconciliation is available yet.")}</div>`); }
+  function reconciliationPage(patient, doctorView=false) { const results=Reconciliation?Reconciliation.results(patient.id):[]; const action=doctorView?"This review is for the doctor; no clinical safety decision is made by the system.":"This page shows what your doctor may need to confirm. It does not provide medicine advice."; return shell(patient,"reconciliation",pageHead(doctorView?"Doctor medication review":"Medicine transparency","Medication reconciliation",action)+`<div class="grid">${results.map(r=>`<section class="card"><div class="med-summary"><div><h2>${safe(r.displayName)}</h2><p class="subtle">${r.normalizedIdentity?`Established identity: ${safe(r.normalizedIdentity)}`:"Your doctor needs to confirm this medicine name."}</p></div>${tag(r.state)}</div><p>${safe(r.reason)}</p><div class="record-state">${tag(r.latestStatus)}${tag(r.evidenceStrength)}${[...new Set([...(r.reviewRequired ? ["NEEDS_VERIFICATION"] : []), ...(r.conflictFlags || [])])].filter(flag => flag !== r.latestStatus && flag !== r.state).map(tag).join("")}</div><details class="source-box"><summary>${r.assertions.length} source assertion${r.assertions.length===1?"":"s"}</summary>${r.assertions.map(a=>`<p><b>${safe(a.originalWording)}</b><br>${safe(a.context.replaceAll("_"," "))} · ${safe(a.sourceDate||"Date unknown")} · dose ${safe(a.dose)} · ${safe(a.frequency)}<br>${safe(a.verificationStatus.replaceAll("_"," "))}</p>`).join("")}</details>${doctorView&&r.reviewRequired?`<button class="button secondary" data-review-result="${safe(r.id)}">Acknowledge for review</button>`:""}</section>`).join("")||empty("No derived medication reconciliation is available yet.")}</div>`); }
   function familyPage(patient) { const related = D.caregivers.filter(c => c.patientIds.includes(patient.id)); const profiles = [...new Set(related.flatMap(c => c.patientIds))].filter(id => id !== patient.id).map(patientById); return shell(patient,"family", pageHead("Family support", "Family & dependents", "Caregiver, guardian, and assisted access management.") + `<div class="split"><section class="card"><h2>Support linked to ${safe(patient.name)}</h2>${related.length ? related.map(c => `<div class="list-row family-card"><div class="family-icon">${safe(c.name[0])}</div><div><b>${safe(c.name)}</b><div class="meta">${safe(c.relationship)} · ${safe(c.access)} access</div></div></div>`).join("") : empty("No caregiver or guardian relationship is recorded for this profile.")}</section><section class="card"><h2>Dependent profiles in this support network</h2>${profiles.length ? profiles.map(p => `<div class="list-row family-card"><div class="family-icon">${safe(p.name[0])}</div><div><a href="${routeFor(p.id,"dashboard")}">${safe(p.name)}</a><div class="meta">UHID ${safe(p.uhid)} · ${safe(p.accessMode)}</div></div></div>`).join("") : `<p class="subtle">No other dependent profile is available through this relationship.</p>`}</section></div>`); }
   function appointmentPage(patient, appointmentId) { const appointments = patientRecords(patient.id).appointments; const appt = appointmentId ? appointments.find(a => a.id === appointmentId) : appointments[0]; if (!appt) return shell(patient,"appointment", pageHead("Care access", "Appointment & token", "OPD appointment records.") + empty("No upcoming appointment recorded.")); const hospital=hospitalById(appt.hospitalId), doctor=doctorById(appt.doctorId), pre=patientRecords(patient.id).preconsultations.find(p => p.appointmentId === appt.id); return shell(patient,"appointment", `<a class="back" href="${routeFor(patient.id,"appointment")}">← Appointment overview</a>${pageHead("Your OPD journey", "Appointment & token", "Please present your token at the OPD registration desk.", `<a class="button" href="${routeFor(patient.id,"preconsultation")}">${pre ? "View pre-consultation" : "Start pre-consultation"} →</a>`)}<div class="detail-layout"><section class="card"><div class="detail-title"><h2>${safe(hospital.name)}</h2><p class="subtle">${safe(hospital.location)}</p></div><div class="kv"><b>Department</b><span>${safe(appt.department)}</span></div><div class="kv"><b>Doctor / OPD</b><span>${safe(doctor.name)} · ${safe(doctor.specialty)}</span></div><div class="kv"><b>Date & time</b><span>${date(appt.date)} · ${safe(appt.time)}</span></div><div class="kv"><b>Token</b><span><b style="color:var(--teal-deep);font-size:16px">${safe(appt.token)}</b></span></div><div class="kv"><b>Status</b><span>${tag(appt.status)}</span></div><div class="kv"><b>Availability</b><span>OPD token GM-18; General Medicine OPD.</span></div></section><aside class="stack"><section class="card"><h2>Pre-consultation</h2>${pre ? `<p>${safe(pre.concern)}</p>${tag(pre.status)}<p class="meta">Confirmed ${safe(pre.confirmedAt)}</p>` : `<p class="subtle">No pre-consultation record completed yet.</p>`}</section><section class="card"><h2>Hospital services</h2><p class="subtle">${hospital.services.map(safe).join(" · ")}</p></section></aside></div>`); }
   function preconsultationPage(patient) { const pre=patientRecords(patient.id).preconsultations[0], appt=patientRecords(patient.id).appointments[0]; return shell(patient,"appointment", pageHead("Before your consultation", "Pre-consultation", "Confirmed pre-consultation summary on file for this patient.") + `<div class="detail-layout"><section class="card">${pre ? `<div class="detail-title"><h2>Confirmed summary</h2><p>${safe(pre.concern)}</p></div><div class="kv"><b>Status</b><span>${tag(pre.status)}</span></div><div class="kv"><b>Confirmation</b><span>${safe(pre.confirmedAt)}</span></div>${pre.sourceIds.map(sourceMarkup).join("")}` : empty("No pre-consultation record exists yet.")}</section><aside class="stack">${appt ? `<a class="button secondary" href="${routeFor(patient.id,`appointment/${appt.id}`)}">Back to appointment</a>` : ""}</aside></div>`); }
@@ -506,7 +525,9 @@
       </div></div>
       ${billLines || `<p class="subtle">No itemized lines.</p>`}
       <div class="kv" style="border-top:1px solid var(--sutra-border);padding-top:8px;margin-top:8px"><b>Total</b><span><b>${total}</b></span></div>
-      <div style="margin-top:10px"><span class="tag warn">Demo payment \u2014 no real money moves</span></div>
+      <div style="margin-top:10px"><span class="tag warn">Demo payment \u2014 no real money moves</span>
+        ${!isReceipt ? ` <a class="button secondary" href="/phone.html?patient_id=${enc(intent.patient_id)}&amp;intent_id=${enc(intent.id)}">Review payment</a>` : ""}
+      </div>
     </section>`;
   }
   function paymentsContent(patient) {
@@ -520,7 +541,7 @@
         : `<div class="card"><p class="subtle">Could not load payments: ${safe((st.error && st.error.message) || "unknown error")}</p><div style="margin-top:10px"><span class="tag warn">Demo payment \u2014 no real money moves</span></div></div>`;
     } else {
       body = `<div class="section-head" style="margin:18px 0 10px"><div><h2>Pending</h2><p class="subtle">Awaiting authorization</p></div></div>
-        ${st.pending.length ? st.pending.map(i => paymentIntentCard(i, false)).join("") : empty("No pending payment requests.")}
+        ${st.pending.length ? st.pending.map(i => paymentIntentCard(i, false)).join("") : empty("No pending payment requests. A request will appear after your doctor issues a bill.")}
         <div class="section-head" style="margin:18px 0 10px"><div><h2>Receipts</h2><p class="subtle">Completed demo payments</p></div></div>
         ${st.completed.length ? st.completed.map(i => paymentIntentCard(i, true)).join("") : empty("No completed payments yet.")}`;
     }
@@ -553,13 +574,15 @@
   function modeShell(mode, active, links, content, root = mode.toLowerCase().replaceAll(" ","-")) {
     const isDoctor = mode === "Doctor";
     const sideNote = isDoctor
-      ? `<b>Doctor Command Center</b><br>Civil Hospital Kangra<br><br>Attending: Dr. Divya Mehta, MD.`
-      : `<a href="#/patient/p-ramesh/dashboard">Meri Sehat</a><br><a href="#/doctor/overview">Doctor Command Center</a><br><br>Civil Hospital Kangra.`;
+      ? `<b>Doctor Command Center</b><br>Kangra District Hospital<br><br>Attending: Dr. Divya Mehta, MD.`
+      : `Kangra District Hospital`;
     const title = isDoctor ? "Doctor Command Center" : safe(mode);
-    return `<div class="app-shell"><aside class="sidebar"><div class="brand"><div class="brand-mark">✚</div><div><strong>Sehat Saathi</strong><small>Har Kadam, Behtar Sehat Ki Ore</small></div></div><div class="nav-group"><p class="nav-label">${title}</p>${links.map(([path,label,symbol])=>`<a class="nav-link ${active===path?"active":""}" href="#/${root}/${path}"><span class="nav-symbol">${symbol}</span>${safe(label)}</a>`).join("")}</div><div class="side-note">${sideNote}</div></aside><div class="main-shell"><header class="topbar"><div class="crumbs"><b>${title}</b></div><div class="top-actions"><span class="demo-badge" style="background:#EFF6FF;color:#0D6AAF;border:1px solid #BFDBFE">CLINICAL COMMAND</span><div class="avatar" style="background:#0D6AAF;color:#fff">DM</div></div></header><main id="main-content" class="content" tabindex="-1">${content}</main></div></div>`;
+    return `<div class="app-shell"><aside class="sidebar"><div class="brand"><div class="brand-mark">✚</div><div><strong>Sehat Saathi</strong><small>Har Kadam, Behtar Sehat Ki Ore</small></div></div><div class="nav-group" aria-label="${title} navigation">${links.map(([path,label,symbol])=>`<a class="nav-link ${active===path?"active":""}" ${active === path ? 'aria-current="page"' : ""} href="#/${root}/${path}"><span class="nav-symbol">${symbol}</span>${safe(label)}</a>`).join("")}</div><div class="side-note">${sideNote}</div></aside><div class="main-shell"><header class="topbar"><div class="crumbs"><b>${title}</b></div><div class="top-actions"><span class="demo-badge" style="background:#EFF6FF;color:#0D6AAF;border:1px solid #BFDBFE">${isDoctor ? "DOCTOR PORTAL" : "CAREGIVER PORTAL"}</span><div class="avatar" style="background:#0D6AAF;color:#fff">${isDoctor ? "DM" : safe(API.session.user.display_name?.[0] || "C")}</div></div></header><main id="main-content" class="content" tabindex="-1">${content}</main></div></div>`;
   }
   function doctorStory(patient) { const dp=patient, r=patientRecords(patient.id), pre=r.preconsultations[0]; return `${pageHead("Doctor clinical story",dp.name,`${patient.dob ? age(patient.dob) : "—"} years · UHID ${patient.uhid || "—"}`)}<div class="detail-layout"><section class="stack"><section class="card story-card"><div class="eyebrow">Why the patient is here today</div><h2>${safe(pre?.concern || "No confirmed pre-consultation record")}</h2><p class="subtle">Patient-confirmed entry; doctor review remains required.</p>${pre?.sourceIds.map(sourceMarkup).join("") || ""}</section><section class="card"><div class="section-head"><h2>Medication reconciliation</h2><a href="#/doctor/reconciliation/${patient.id}">Open dedicated review →</a></div>${r.reconciliations.map(rec=>`<div class="list-row"><div><b>${safe(rec.displayName || rec.medicationKey)}</b><div class="meta">${safe(rec.explanation)}</div></div>${tag(rec.state)}</div>`).join("")}</section></section><aside class="stack"><section class="card"><h2>Relevant history</h2><p>${safe(patient.chronicConditions.join(" · "))}</p><h3>Recent vitals</h3>${r.vitals.slice(0,2).map(v=>`<div class="list-row"><span>${safe(v.type)}</span><b>${safe(v.value)} ${safe(v.unit)}</b></div>`).join("")}</section><section class="card"><h2>Source-linked reports</h2>${r.reports.slice(0,2).map(report=>`<div class="list-row"><span>${safe(report.observations[0].test)}</span>${tag(report.observations[0].verificationStatus)}</div>`).join("")}</section></aside></div>`; }
-  function doctorReconciliation(patient){const dp=patient, results=Reconciliation?Reconciliation.results(patient.id):[];return pageHead("Doctor workspace",`Medication review · ${dp.name}`,"Compare what was prescribed and what the patient reports. These are reconciliation differences, not clinical safety judgments.")+`<div class="grid">${results.map(r=>`<section class="card"><div class="med-summary"><div><h2>${safe(r.displayName)}</h2><p class="subtle">${r.normalizedIdentity?`Normalized identity: ${safe(r.normalizedIdentity)}`:"Identity unknown — do not infer a medicine."}</p></div>${tag(r.state)}</div><p>${safe(r.reason)}</p><div class="record-state">${tag(r.evidenceStrength)}${tag(r.latestStatus)}${r.reviewRequired?tag("NEEDS_VERIFICATION"):""}${(r.conflictFlags||[]).map(tag).join("")}</div><details class="source-box"><summary>Compared sources (${r.assertions.length})</summary>${r.assertions.map(a=>`<p><b>${safe(a.originalWording)}</b><br>${safe(a.context)} · ${safe(a.sourceDate||"Date unknown")}<br>Dose: ${safe(a.dose)} · Frequency: ${safe(a.frequency)} · ${safe(a.verificationStatus)}</p>`).join("")}</details>${r.reviewRequired?`<button class="button secondary" data-doctor-review="${safe(r.id)}">Acknowledge review item</button>`:""}</section>`).join("")||empty("Generate a reconciliation after confirming pre-consultation.")}</div>`;}
+  function doctorReconciliation(patient){const dp=patient, results=Reconciliation?Reconciliation.results(patient.id):[];return pageHead("Doctor workspace",`Medication review · ${dp.name}`,"Compare what was prescribed and what the patient reports. These are reconciliation differences, not clinical safety judgments.")+`<section class="card review-controls"><label>Patient
+      <select data-reconciliation-patient>${D.patients.map(p => `<option value="${safe(p.id)}" ${p.id === patient.id ? "selected" : ""}>${safe(p.name)} · UHID ${safe(p.uhid)}</option>`).join("")}</select>
+    </label><button class="button" data-generate-reconciliation>Generate reconciliation</button><p role="status" data-reconciliation-status></p></section><div class="grid">${results.map(r=>`<section class="card"><div class="med-summary"><div><h2>${safe(r.displayName)}</h2><p class="subtle">${r.normalizedIdentity?`Normalized identity: ${safe(r.normalizedIdentity)}`:"Identity unknown — do not infer a medicine."}</p></div>${tag(r.state)}</div><p>${safe(r.reason)}</p><div class="record-state">${tag(r.evidenceStrength)}${tag(r.latestStatus)}${[...new Set([...(r.reviewRequired ? ["NEEDS_VERIFICATION"] : []), ...(r.conflictFlags || [])])].filter(flag => flag !== r.latestStatus && flag !== r.state).map(tag).join("")}</div><details class="source-box"><summary>Compared sources (${r.assertions.length})</summary>${r.assertions.map(a=>`<p><b>${safe(a.originalWording)}</b><br>${safe(a.context)} · ${safe(a.sourceDate||"Date unknown")}<br>Dose: ${safe(a.dose)} · Frequency: ${safe(a.frequency)} · ${safe(a.verificationStatus)}</p>`).join("")}</details>${r.reviewRequired?`<button class="button secondary" data-doctor-review="${safe(r.id)}">Acknowledge review item</button>`:""}</section>`).join("")||empty("Generate a reconciliation after confirming pre-consultation.")}</div>`;}
   function activePreconsultation(patient){return patientRecords(patient.id).preconsultations[0]||null;}
   function hasAcousticArrival(status) {
     return !!(status && status.present && !status.is_simulated);
@@ -589,7 +612,13 @@
           method: "POST",
           body: JSON.stringify({ patient_id: btn.dataset.demoCheckin || "p-ramesh" }),
         });
-        window.SehatSaathiPresenceStatus?.start?.(btn.dataset.demoCheckin || "p-ramesh");
+        const patientId = btn.dataset.demoCheckin;
+        if (API.session.user.role === "PATIENT") {
+          await refreshPatientArrival(patientId);
+        } else {
+          await refreshDoctorArrival(patientId);
+          resolve();
+        }
       } catch (err) {
         btn.disabled = false;
         btn.textContent = "Demo check-in (simulated)";
@@ -599,20 +628,35 @@
     });
   }
 
+  async function refreshPatientArrival(patientId) {
+    const status = await API.request(`/patients/${enc(patientId)}/arrival`);
+    const changed = status.present !== patientArrival?.present || status.demo_mode !== patientArrival?.demo_mode;
+    if (location.hash !== `#/patient/${enc(patientId)}/dashboard`) return;
+    patientArrival = status;
+    if (changed) resolve();
+  }
+
+  async function refreshDoctorArrival(patientId) {
+    const status = await API.request(`/presence/status?patient_id=${enc(patientId)}`);
+    state.doctorPresenceByPatient[patientId] = status;
+    window.SehatSaathiPresenceStatus?.injectPresenceStatus(status);
+    return status;
+  }
+
   function demoCheckinHtml(status, patientId) {
     const demoOn = !!(status?.demo_mode || window.SehatSaathiPresenceStatus?.demoMode?.());
     if (!demoOn) return "";
     return '<div style="margin-top:12px;padding:12px;border:1px dashed #b45309;border-radius:10px;background:#fffbeb">'
       + '<div style="font-weight:700;color:#92400e;font-size:13px">Demo mode — no phone needed</div>'
       + '<p style="margin:4px 0 10px;font-size:12.5px;color:#78350f">Real AASPAS check-in uses the patient phone listener + clinic ultrasonic beacon. On this website you can simulate that step: the server runs the same challenge and verification, and the arrival is recorded as simulated. No SMS is sent.</p>'
-      + `<button class="button" data-demo-checkin="${safe(patientId || "p-ramesh")}" style="background:#b45309">Demo check-in (simulated)</button>`
+      + `<button class="button" data-demo-checkin="${safe(patientId || "p-ramesh")}" style="background:#b45309">${status?.present ? "Re-check in (simulated)" : "Demo check-in (simulated)"}</button>`
       + '<p data-demo-checkin-note style="margin:8px 0 0;font-size:12px;color:#991b1b"></p>'
       + '</div>';
   }
 
   function clinicalStoryPresenceBanner(patient) {
-    const PS = window.SehatSaathiPresenceStatus;
-    const s = (PS ? PS.last() : null) || state.doctorPresenceByPatient[patient.id] || null;
+    const last = window.SehatSaathiPresenceStatus?.last();
+    const s = last?.patient_id === patient.id ? last : state.doctorPresenceByPatient[patient.id];
     if (hasArrival(s) && (patient.id === s.patient_id || patient.id === "p-ramesh")) {
       const visitToken = s.visit_id || "v-ramesh-today";
       const simulated = hasDemoArrival(s);
@@ -695,6 +739,7 @@
     const results = Reconciliation?.results(patient.id) || [], review = results.filter(x => x.reviewRequired);
     const reportList = r.reports.slice(0,6), vitalList = r.vitals.slice(0,4), visitList = r.visits.slice(0,6);
     const appt = r.appointments[0];
+    const recordRoute = (type, id) => `#/doctor/patients/${enc(patient.id)}/clinical-story/${type}/${enc(id)}`;
     const timeline = [
       ...visitList.map(v => ({
         date: v.date,
@@ -702,7 +747,7 @@
         title: displayVisitTitle(v),
         detail: extractText(v.confirmedClinicalSummary?.summary || v.confirmedClinicalSummary || v.summary?.summary || v.summary || v.reason, "Encounter record available for review."),
         sourceId: (v.sourceIds || [])[0],
-        href: `#/patient/${patient.id}/visits/${v.id}`,
+        href: recordRoute("visits", v.id),
         status: v.status
       })),
       ...reportList.map(report => ({
@@ -720,7 +765,7 @@
         title: extractText(m.originalWording),
         detail: `${extractText(m.status || "").replaceAll("_"," ")} · ${extractText(m.dose || "Dose not recorded")}${m.frequency ? ` · ${extractText(m.frequency)}` : ""}`,
         sourceId: m.sourceId,
-        href: `#/patient/${patient.id}/medications/${enc(m.canonicalName||m.id)}`,
+        href: recordRoute("medications", m.canonicalName || m.id),
         status: m.verificationStatus || m.status
       })),
       ...vitalList.map(v => ({
@@ -733,24 +778,26 @@
       }))
     ].sort((a,b) => String(b.date).localeCompare(String(a.date))).slice(0,10);
     const presenceBanner = clinicalStoryPresenceBanner(patient);
-    const ps = window.SehatSaathiPresenceStatus?.last() || state.doctorPresenceByPatient[patient.id];
+    const last = window.SehatSaathiPresenceStatus?.last();
+    const ps = last?.patient_id === patient.id ? last : state.doctorPresenceByPatient[patient.id];
     const arrivalVerified = !!(hasArrival(ps) && (patient.id === ps.patient_id || patient.id === "p-ramesh"));
     const intakeConfirmed = !!(pre && (pre.status === "CONFIRMED" || pre.status === "PATIENT_CONFIRMED"));
     const patientAge = patient.dob ? age(patient.dob) : "—";
-    const currentMeds = r.meds.filter(m => m.status === "CURRENT" || m.status === "NEEDS_VERIFICATION");
+    const currentMeds = currentMedicines(r.meds);
     const conditions = (patient.chronicConditions || []).filter(Boolean);
-    const allergies = (patient.allergies || []).map(a => (a && a.wording) || a).filter(Boolean);
+    const allergies = (patient.allergies || []).map(a => typeof a === "string" ? a : a?.wording || a?.name).filter(Boolean);
     const subtitle = `Age ${patientAge} · UHID ${patient.uhid || "—"} · Token ${appt?.token || "—"}${arrivalVerified ? " · Verified arrival" : ""}`;
     const uncertainMedication = results.find(item => /guggulu/i.test(`${item.displayName || ""} ${item.medicationKey || ""}`)) || review[0];
     
     const recordingDecision = sessionStorage.getItem("ss-consultation-recording-" + patient.id);
-    const showSetupModal = arrivalVerified && !recordingDecision;
+    const showSetupModal = arrivalVerified && !recordingDecision && Consultation.get(patient.id)?.status !== "IN_PROGRESS";
 
     const setupModalHtml = showSetupModal ? `
       <div class="modal-backdrop" id="consultation-setup-modal" role="dialog" aria-modal="true" aria-labelledby="consult-setup-title" style="display:flex">
         <div class="assistance-modal-card" style="max-width:500px;padding:32px 34px;border-radius:18px">
           <div style="margin-bottom:18px">
             <div class="eyebrow" style="color:var(--sutra-brand);letter-spacing:.08em;margin-bottom:6px">CONSULTATION SETUP</div>
+            <button type="button" class="modal-close-btn" data-consult-setup-close aria-label="Close consultation setup">×</button>
             <h3 id="consult-setup-title" style="margin:0 0 10px;font-size:21px;color:var(--sutra-navy);font-weight:750">Prepare this consultation</h3>
             <p style="margin:0;font-size:14.5px;color:#475569;line-height:1.6">The patient has arrived and their clinical story is available. Choose whether you want to record this consultation.</p>
           </div>
@@ -761,6 +808,7 @@
             <button type="button" class="button secondary" data-consult-setup-choice="without-recording" style="width:100%;font-size:15px;padding:12px 18px;justify-content:center;border-radius:8px">
               Continue without recording
             </button>
+            <p role="alert" data-consult-setup-error></p>
           </div>
         </div>
       </div>
@@ -940,7 +988,7 @@
           ${reviewCard}
           <section class="story-context-note story-context-note--evidence">
             <div class="story-section-heading"><div><span class="eyebrow">SUPPORTING EVIDENCE</span><h2>Reports on file</h2></div><button class="text-action" type="button" data-open-clinical-report-viewer data-report-patient-id="${safe(patient.id)}">All ↗</button></div>
-            ${reportList.map(report => `<button type="button" class="evidence-row" data-open-clinical-report-viewer data-report-patient-id="${safe(patient.id)}" data-report-id="${safe(report.id)}" data-report-context="${safe(displayReportTitle(report))}"><span class="evidence-row__marker">E</span><span><b>${safe(report.observations[0]?.test || report.reportType)}</b><small>${safe(date(report.date))} · ${safe(report.facility)}</small></span>${tag(report.observations[0]?.verificationStatus)}</button>`).join("") || empty("No source-linked reports are available.")}
+            ${reportList.filter(report => report.observations?.some(o => o.value && o.value !== "Not recorded")).map(report => `<button type="button" class="evidence-row" data-open-clinical-report-viewer data-report-patient-id="${safe(patient.id)}" data-report-id="${safe(report.id)}" data-report-context="${safe(displayReportTitle(report))}"><span class="evidence-row__marker">E</span><span><b>${safe(report.observations[0]?.test || report.reportType)} ${safe(report.observations[0]?.value)} ${safe(report.observations[0]?.unit)}</b><small>${safe(date(report.date))} · ${safe(report.facility)}</small></span>${tag(report.observations[0]?.verificationStatus)}</button>`).join("") || empty("No source-linked reports are available.")}
           </section>
           <section class="story-context-note story-context-note--decision">
             <span class="eyebrow">CLINICIAN DECISION</span>
@@ -1044,7 +1092,7 @@
       const patName = pat?.name || "—";
       const uhid = pat?.uhid || "—";
       const src = item.sourceId ? sourceById(item.sourceId) : null;
-      const sourceTitle = src?.title ? safe(src.title) : (item.consultationId ? "Outpatient Consultation (Civil Hospital Kangra)" : "OPD Clinical Record");
+      const sourceTitle = src?.title ? safe(src.title) : (item.consultationId ? "Outpatient Consultation (Kangra District Hospital)" : "OPD Clinical Record");
       const formattedDate = item.finalizedAt ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date(item.finalizedAt)) : (item.date ? date(item.date) : (item.createdAt ? item.createdAt.slice(0, 10) : "Recent"));
       const itemCount = Array.isArray(item.items) ? item.items.length : (Array.isArray(item.medicationAssertionIds) ? item.medicationAssertionIds.length : 0);
       const isFinal = item.status === "FINALIZED";
@@ -1097,14 +1145,15 @@
   }
   const finalizedPrescriptionRouteState = new Map();
   const prescriptionOverviewState = new Map();
-  function doctorPage(page, patientId, recordState) { const patient=patientById(patientId || "p-ramesh"), r=patientRecords("p-ramesh"), unresolved=r.reconciliations.filter(x=>x.reviewRequired).length; const links=[["overview","Overview","◌"],["queue","OPD Queue","▤"],["patients","Patients","♙"],["clinical-stories","Clinical Stories","⌁"],["reconciliation","Medicine Review","✓"],["consultations","Consultations","□"],["prescriptions","Prescriptions","＋"]]; let content;
+  const doctorLinks = [["overview","Overview","◌"],["queue","OPD Queue","▤"],["patients","Patients","♙"],["clinical-stories","Clinical Stories","⌁"],["reconciliation","Medicine Review","✓"],["consultations","Consultations","□"],["prescriptions","Prescriptions","＋"]];
+  function doctorPage(page, patientId, recordState) { const patient=patientById(patientId || "p-ramesh"), r=patientRecords("p-ramesh"), unresolved=r.reconciliations.filter(x=>x.reviewRequired).length; const links = doctorLinks; let content;
     if(page==="overview") {
       function _trustStateEngineHtml(s) {
         var dims = (s && s.dimensions) ? s.dimensions : {};
         var dev = dims.device_presence || {
           state: (s && s.present) ? "DEVICE_DETECTED" : ((s && s.trust_state === "PRESENCE_EXPIRED") ? "PRESENCE_EXPIRED" : "NO_DEVICE_DETECTED"),
           label: "Device Presence",
-          detail: (s && s.present) ? "Ultrasonic acoustic arrival detected (19.2 kHz room beacon)" : ((s && s.trust_state === "PRESENCE_EXPIRED") ? "Presence verification window lapsed (120s TTL)" : "No acoustic arrival detected from patient device")
+          detail: (s && s.present) ? "Ultrasonic acoustic arrival detected (19.2 kHz room beacon)" : ((s && s.trust_state === "PRESENCE_EXPIRED") ? "Presence verification window lapsed " : "No acoustic arrival detected from patient device")
         };
         var crypto = dims.crypto_verification || {
           state: (s && s.present) ? "CRYPTOGRAPHIC_PROOF_VALID" : ((s && (s.trust_state === "CRYPTOGRAPHIC_PROOF_FAILED" || s.stage === "CRYPTOGRAPHIC_PROOF_FAILED")) ? "CRYPTOGRAPHIC_PROOF_FAILED" : "CRYPTOGRAPHIC_PROOF_PENDING"),
@@ -1165,7 +1214,7 @@
         } else if (dev.state === "PRESENCE_EXPIRED" || s?.trust_state === "PRESENCE_EXPIRED") {
           caveatHtml = '<div class="aaspas-identity-caveat warn" role="alert">'
             + '<span style="font-size:14px;line-height:1">⏳</span>'
-            + '<div><strong>Presence Expired:</strong> 120s verification window lapsed. Saved clinical drafts remain intact. Re-authenticate to reopen live chart.</div>'
+            + '<div><strong>Presence Expired:</strong> The check-in window has lapsed. Saved clinical drafts remain intact. Re-authenticate to reopen live chart.</div>'
             + '</div>';
         }
 
@@ -1224,7 +1273,7 @@
           return '<div id="presence-banner"><section class="card" style="border:1.5px solid #b07d2a;background:#fdf6e9;padding:18px 20px;margin-bottom:18px">'
             + '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px">'
             + '<div class="eyebrow" style="color:#b07d2a;font-weight:750">PATIENT PRESENCE EXPIRED</div>'
-            + '<span class="tag warn" style="font-size:11px">120s TTL LAPSED</span>'
+            + '<span class="tag warn" style="font-size:11px">Check-in expired</span>'
             + '</div>'
             + '<h3 style="margin:0 0 6px;color:#92400e;font-size:18px">Presence Verification Window Lapsed</h3>'
             + '<p class="subtle" style="margin:0 0 14px;color:#78350f">Room-level acoustic authorization expired. Consultation data and clinical drafts remain intact. Re-authentication required for live chart access.</p>'
@@ -1318,13 +1367,12 @@
         var opdToken = (curAppt && curAppt.token) ? curAppt.token : "";
         var opdDept = (curAppt && curAppt.department) ? curAppt.department : "General Medicine OPD";
 
-        var vl = s.visit_id ? 'Active visit: ' + s.visit_id : 'Active visit: v-ramesh-today';
-        var ex = (s.expires_in_seconds != null) ? ' · expires in ' + s.expires_in_seconds + 's' : '';
+        var ex = ' · Check-in expires in <span data-presence-countdown>' + PS?.formatCountdown(s.expires_in_seconds) + '</span>';
         var livePre = activePreconsultation(targetPatient);
-        var liveMeds = patientRecords(targetPatient.id).meds.filter(m => m.status === "CURRENT").slice(0, 2);
-        var liveReports = patientRecords(targetPatient.id).reports.slice(0, 3);
+        var liveMeds = currentMedicines(patientRecords(targetPatient.id).meds).slice(0, 2);
+        var liveReports = patientRecords(targetPatient.id).reports;
         var acoustic = s.acoustic_evidence;
-        var acousticEvidenceHtml = acoustic
+        var acousticEvidenceHtml = Number.isFinite(acoustic?.observed_frequency_hz) && Number.isFinite(acoustic?.snr_db)
           ? '<details class="aaspas-acoustic-evidence" style="margin-top:6px;padding:6px 10px;border:1px solid #86efac;border-radius:7px;background:#f0fdf4;font-size:11px;line-height:1.4">'
             + '<summary style="cursor:pointer;font-weight:700;color:#15803d;user-select:none;display:flex;align-items:center;gap:6px">'
             + '<span>🎙️ Acoustic Proximity Evidence</span>'
@@ -1342,12 +1390,10 @@
         var conciseCase = isConfirmed
           ? '<div class="aaspas-case-snapshot" style="margin-top:8px;padding:8px 12px;border-radius:8px;background:#fff;border:1px solid #bbf7d0;font-size:11.5px;line-height:1.45">'
             + '<div class="eyebrow" style="color:#15803d;margin-bottom:2px">DOCTOR-READY SNAPSHOT · SYNTHETIC DEMO</div>'
-            + '<b>Today’s concern:</b> ' + safe(livePre?.concern || "Confirmed intake available") + '<br>'
-            + '<b>Health Pulse (consented):</b> HR 78 BPM · Activity 7,104 steps · Sleep 7h 29m (Fitness Band) · BP 128/82 mmHg (Home BP Monitor) · Glucose 104 mg/dL (Glucometer)<br>'
-            + '<b>Relevant history:</b> CKD Stage 3a · Diabetes · Hypertension<br>'
+            + '<b>Today’s concern:</b> ' + safe(livePre?.concern || "No confirmed intake yet") + '<br>'
+            + '<b>Relevant history:</b> ' + safe(targetPatient.chronicConditions.join(' · ') || 'No conditions recorded') + '<br>'
             + '<b>Active medicines:</b> ' + safe(liveMeds.map(m => `${m.canonicalName || m.originalWording} ${m.dose || ""} ${m.frequency || ""}`).join(" · ") || "On record") + '<br>'
             + '<b>Recent labs:</b> ' + safe(liveReports.flatMap(report => (report.observations || []).slice(0, 2).map(o => `${o.test} ${o.value}${o.unit ? ` ${o.unit}` : ""}`)).slice(0, 5).join(" · ") || "On record") + '<br>'
-            + '<b>Needs review:</b> Guggulu · patient reported, identity / strength unverified'
             + '</div>'
           : '<div class="aaspas-case-snapshot" style="margin-top:8px;padding:8px 12px;border-radius:8px;background:#fffdfa;border:1px solid #fde68a;font-size:11.5px;line-height:1.45">'
             + '<div class="eyebrow" style="color:#b45309;margin-bottom:2px">CLINICAL HISTORY GATED · IDENTITY UNCONFIRMED</div>'
@@ -1359,7 +1405,7 @@
           + '<div class="aaspas-verified-top">'
           + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
           + '<span class="aaspas-arrival-status-pill">' + (s?.is_simulated ? '🟡 DEMO CHECK-IN · SIMULATED ARRIVAL' : '🟢 PATIENT DETECTED · ARRIVAL VERIFIED') + ex + '</span>'
-          + '<span class="tag ok" style="font-size:11px;padding:2px 8px">✓ Sehat Sankalan Intake Complete</span>'
+          + (isConfirmed && livePre ? '<span class="tag ok">Intake complete</span>' : '')
           + '</div>'
           + '<span style="font-size:11.5px;color:#15803d;font-weight:700">' + (s?.is_simulated ? 'Simulated Check-In (Demo Mode)' : 'Ultrasonic Check-In Active') + '</span>'
           + '</div>'
@@ -1408,6 +1454,7 @@
           + 'Health Pulse Telemetry →'
           + '</a>'
           + '</div>'
+          + demoCheckinHtml(s, targetPatient.id)
           + '</div>'
           + '</section>'
           + '</div>';
@@ -1415,7 +1462,6 @@
 
       var PS = window.SehatSaathiPresenceStatus;
       if (PS) {
-        PS.stop();
         PS.onUpdate(function(s) {
           var el = document.getElementById('presence-banner');
           if (el) { var t = document.createElement('div'); t.innerHTML = _presenceBannerHtml(s); el.replaceWith(t.firstChild); }
@@ -1463,7 +1509,6 @@
     else if(page==="queue") {
       var PS = window.SehatSaathiPresenceStatus;
       if (PS) {
-        PS.stop();
         PS.onUpdate(function(s) {
           var el = document.getElementById('opd-queue-table-wrap');
           if (el) { el.innerHTML = _queueTableHtml(s); }
@@ -1472,7 +1517,7 @@
       }
 
       function _queueTableHtml(s) {
-        var todayStr = new Date().toISOString().slice(0, 10);
+        var todayStr = new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Kolkata"}).format(new Date());
         var appts = D.appointments.filter(function(a) {
           return (a.doctorId === "d-divya" || !a.doctorId) && (a.date === todayStr || (a.id && a.id.indexOf("today") !== -1));
         });
@@ -1488,9 +1533,9 @@
           var isRamesh = appt.patientId === "p-ramesh";
           var isVerified = hasArrival(s) && (s.patient_id === appt.patientId || (isRamesh && s.patient_id === "p-ramesh"));
 
-          var patName = (!isVerified && isRamesh) ? "Token GM-18" : (pat && pat.name ? pat.name : "—");
-          var patUhid = (!isVerified && isRamesh) ? "—" : (pat && pat.uhid ? pat.uhid : "—");
-          var patAge = (!isVerified && isRamesh) ? "—" : (pat && pat.dob ? String(age(pat.dob)) : "—");
+          var patName = pat?.name || "—";
+          var patUhid = pat?.uhid || "—";
+          var patAge = pat?.dob ? String(age(pat.dob)) : "—";
 
           // Arrival / Presence badge
           var arrivalBadge = "";
@@ -1507,19 +1552,19 @@
           }
 
           // Pre-consultation tag
-          var preBadge = tag(appt.preStatus || (isRamesh ? "PATIENT_CONFIRMED" : "AWAITING_INTAKE"));
+          var preBadge = tag(activePreconsultation(pat || {id:appt.patientId})?.status || "Awaiting intake");
 
           // Action column — only verified patients can open Clinical Story!
           var actionHtml = "";
           if (isVerified) {
             actionHtml = '<a class="button" href="#/doctor/patients/' + enc(appt.patientId) + '/clinical-story" style="font-size:12px;padding:6px 12px;background:var(--sutra-brand)">Open Clinical Story →</a>';
           } else if (appt.status === "COMPLETED" || appt.arrivalStatus === "COMPLETED") {
-            actionHtml = '<span class="subtle" style="font-size:12px;color:var(--muted)">Encounter completed</span>';
+            actionHtml = `<a class="table-link" href="#/doctor/patients/${enc(appt.patientId)}/clinical-story">Open patient →</a>`;
           } else {
-            actionHtml = '<span class="subtle" style="font-size:12px;color:var(--muted)">Waiting for arrival</span>';
+            actionHtml = `<a class="table-link" href="#/doctor/patients/${enc(appt.patientId)}/clinical-story">Open patient →</a>`;
           }
 
-          var reason = safe(appt.reason || "—");
+          var reason = isVerified && s?.trust_state === "PATIENT_IDENTITY_CONFIRMED" ? safe(appt.reason || "—") : "—";
 
           return '<tr>'
             + '<td><b>' + safe(appt.token) + '</b><br><span class="meta">' + safe(appt.time) + '</span></td>'
@@ -1550,14 +1595,14 @@
     }
     else if(page==="patients") {
       var s = window.SehatSaathiPresenceStatus?.last();
-      var rows = D.patients.slice(0,12).map(function(p) {
+      var rows = D.patients.map(function(p) {
         var isRamesh = p.id === "p-ramesh";
         var isVerified = hasArrival(s) && (s.patient_id === p.id || (isRamesh && s.patient_id === "p-ramesh"));
         var consult = window.SehatSaathiConsultation?.get(p.id);
         var canOpen = isVerified || (consult && consult.status === "IN_PROGRESS");
         var action = canOpen
           ? '<a class="table-link" href="#/doctor/patients/' + enc(p.id) + '/clinical-story">Open Story →</a>'
-          : '<span class="subtle" style="font-size:12px;color:var(--muted)">Awaiting arrival</span>';
+          : `<a class="table-link" href="#/doctor/patients/${enc(p.id)}/clinical-story">Open patient →</a>`;
         return '<tr><td><b>' + safe(p.name) + '</b></td><td>' + safe(p.uhid) + '</td><td>' + safe(p.chronicConditions.join(" · ") || "Not recorded") + '</td><td>' + action + '</td></tr>';
       }).join("");
       content = pageHead("Doctor workspace","Patients","Synthetic local profiles in this demo.")
@@ -1567,27 +1612,17 @@
     }
     else if(page==="clinical-stories"||page==="clinical-story") {
       var PS = window.SehatSaathiPresenceStatus;
-      var s = PS?.last() || state.doctorPresenceByPatient[patient.id];
+      var s = PS?.last()?.patient_id === patient.id ? PS.last() : state.doctorPresenceByPatient[patient.id];
       var isRamesh = patient.id === "p-ramesh";
       var isVerified = hasArrival(s) && (s.patient_id === patient.id || (isRamesh && s.patient_id === "p-ramesh"));
       var isIdentConfirmed = !!(s && (s.trust_state === "PATIENT_IDENTITY_CONFIRMED" || s.dimensions?.patient_identity?.state === "PATIENT_IDENTITY_CONFIRMED"));
-      var consult = window.SehatSaathiConsultation?.get(patient.id);
-      var hasActiveConsult = consult && consult.status === "IN_PROGRESS";
 
-      if (!isVerified && !hasActiveConsult) {
-        if (PS) {
-          PS.onUpdate(function(newStatus) {
-            if (hasArrival(newStatus)) {
-              resolve();
-            }
-          });
-          PS.start();
-        }
+      if (!isVerified) {
         content = pageHead("Doctor workspace", "Clinical Story Access", "Patient presence verification required")
           + `<div class="card" style="margin:24px auto;max-width:680px;padding:36px 32px;text-align:center;border-radius:18px;border:1px solid #d8e6e5">
             <div style="font-size:38px;margin-bottom:12px">🚪</div>
             <div class="eyebrow" style="color:var(--muted)">PATIENT ARRIVAL REQUIRED</div>
-            <h2 style="margin:8px 0 12px;font-size:24px;color:var(--ink)">Waiting for patient arrival...</h2>
+            <h2 style="margin:8px 0 12px;font-size:24px;color:var(--ink)">Waiting for patient arrival…</h2>
             <p class="subtle" style="font-size:14px;line-height:1.6;margin:0 auto 20px;max-width:520px">
               Clinical stories are accessible once the patient's physical arrival in the consulting room is verified via near-field acoustic check-in. Manual patient selection without arrival verification is restricted.
             </p>
@@ -1596,10 +1631,10 @@
               <span style="font-size:13px;color:var(--teal-deep);font-weight:600">OPD Ultrasonic Beacon Active · Monitoring arrivals</span>
             </div>
             <div>
-              <a class="button" href="#/doctor/queue">Return to OPD Queue →</a>
+              <a class="button" href="#/doctor/queue">Return to OPD Queue →</a>${demoCheckinHtml(s, patient.id)}
             </div>
           </div>`;
-      } else if (!isIdentConfirmed && !hasActiveConsult) {
+      } else if (!isIdentConfirmed) {
         content = pageHead("Doctor workspace", "Identity Assurance Required", "Physical patient identity unconfirmed")
           + `<div class="card" style="margin:24px auto;max-width:680px;padding:36px 32px;text-align:center;border-radius:18px;border:1px solid #fde68a;background:#fffdfa">
             <div style="font-size:38px;margin-bottom:12px">🆔</div>
@@ -1632,8 +1667,40 @@
         : Consultation?.renderFinalizedRecord
           ? Consultation.renderFinalizedRecord(patient,recordState.consultation,recordState.prescription,recordState.attested)
           : pageHead("Finalized prescription","Finalized record unavailable","The read-only record view could not be loaded.",`<a class="button secondary" href="#/doctor/prescriptions">← Prescriptions</a>`);
-    else content=empty("Doctor page unavailable."); return modeShell("Doctor",page,links,content); }
-  function caregiverPage(patient,page) { const links=[["family","Family & dependents","♧"],["active","Active patient","◌"],["consultation","Consultation","→"],["history","History","⌁"]]; let content; if(page==="family") { const related=D.caregivers.filter(c=>c.patientIds.includes(patient.id)); content=pageHead("Caregiver / assisted workspace","Family & dependents",`Active profile: ${patient.name}`)+`<section class="card">${related.length?related.map(c=>`<div class="list-row family-card"><div class="family-icon">${safe(c.name[0])}</div><div><b>${safe(c.name)}</b><div class="meta">${safe(c.relationship)} · ${safe(c.access)} access</div></div></div>`).join(""):empty("No caregiver or guardian relationship is recorded for this profile.")}</section>`; } else if(page==="active") content=pageHead("Caregiver / assisted workspace",patient.name,"Separate patient context is maintained for assisted care.",`<a class="button" href="#/patient/${patient.id}/dashboard">Open patient space →</a>`)+`<section class="card">${familySummary(patient)}</section>`; else if(page==="consultation") content=pageHead("Caregiver / assisted workspace","Assisted Pre-Consultation",`Help ${safe(patient.name)} complete pre-consultation intake.`, `<a class="button" href="#/patient/${patient.id}/preconsultation">Start Supported Intake →</a>`)+`<section class="card"><div class="section-head"><div><h2>Assisted Pre-Consultation</h2><p class="subtle">Record current symptoms, confirm daily medicines, and provide updates on behalf of the patient.</p></div></div><p>As a verified family caregiver with assisted access, you can navigate today's intake questions and prepare the doctor's clinical summary together with <b>${safe(patient.name)}</b>.</p><div style="margin-top:16px"><a class="button" href="#/patient/${patient.id}/preconsultation">Start Supported Intake →</a></div></section>`; else content=pageHead("Caregiver / assisted workspace","History",`History for ${patient.name}.`, `<a class="button" href="#/patient/${patient.id}/timeline">Open timeline →</a>`)+`<section class="card"><p class="subtle">This link opens the selected patient’s separate longitudinal timeline.</p></section>`; return modeShell("Caregiver",page,links,content,`caregiver/${patient.id}`); }
+    else content=empty("Doctor page unavailable."); return modeShell("Doctor", ({ "clinical-story":"clinical-stories", "health-pulse":"clinical-stories", "prescription-record":"prescriptions", "prescription-workspace":"consultations", "lab-pharmacy":"consultations" })[page] || page,links,content); }
+  function caregiverShell(patient, page, content) {
+    const links = [["family","Family & dependents","♧"],["active","Active patient","◌"],
+      ["preconsultation","Assisted intake","→"],["history","History","⌁"]];
+    return modeShell("Caregiver", page, links, content, `caregiver/${enc(patient.id)}`);
+  }
+
+  function caregiverPage(patient, page, recordId) {
+    if (["history", "timeline"].includes(page)) return timeline(patient);
+    if (page === "visits") return recordId ? visitDetail(patient, recordId) : visitsPage(patient);
+    if (page === "reports") return recordId ? reportDetail(patient, recordId) : reportsPage(patient);
+    if (page === "medications") return recordId ? medicationDetail(patient, recordId) : medicationsPage(patient);
+    if (page === "prescriptions") return recordId ? patientPrescriptionDetail(patient, recordId) : patientPrescriptionsPage(patient);
+    if (page === "preconsultation") return phase3PreconsultationPage(patient);
+    if (page === "family" || page === "active") {
+      return caregiverShell(patient, page,
+        pageHead("Caregiver", page === "family" ? "Family & dependents" : patient.name, `UHID ${patient.uhid}`,
+          `<a class="button" href="${routeFor(patient.id,"preconsultation")}">Open assisted intake</a>`)
+        + `<section class="card">${familySummary(patient)}</section>`);
+    }
+    return caregiverShell(patient, "", pageHead("", "Page not found", "",
+      `<a class="button" href="${routeFor(patient.id,"family")}">Back to family</a>`));
+  }
+
+  function profilePage(patient) {
+    return shell(patient, "profile", pageHead("Account", "Profile & settings", "Your registration details") +
+      `<div class="stack"><section class="card"><h2>${safe(patient.name)}</h2>
+        <div class="kv"><b>UHID</b><span>${safe(patient.uhid)}</span></div>
+        <div class="kv"><b>Date of birth</b><span>${date(patient.dob)}</span></div>
+        <div class="kv"><b>Sign-in email</b><span>${safe(API.session.user.email)}</span></div>
+      </section><section class="card"><h2>Family support</h2>${familySummary(patient)}
+        <a href="${routeFor(patient.id,"family")}">View family & dependents →</a>
+      </section></div>`);
+  }
   function missing(patient, entity, listPage) { return shell(patient,"detail", `<div class="route-error"><div class="eyebrow">Record not found</div><h1>${safe(entity)} unavailable</h1><p class="subtle">This route does not resolve to a record belonging to ${safe(patient.name)}.</p><a class="button" href="${routeFor(patient.id,listPage)}">Return to ${safe(listPage)}</a></div>`); }
   const DEMO_CONFIGS = {
     doctor: {
@@ -1652,7 +1719,7 @@
       key: "patient",
       expectedRole: "PATIENT",
       email: "ramesh@sehatsaathi.demo",
-      visibleEmail: "deepesh@sehatsaathi.demo",
+      visibleEmail: "ramesh@sehatsaathi.demo",
       password: "SehatSaathi2026!",
       portalEyebrow: "My Health",
       roleTitle: "Sign In to My Health",
@@ -1712,7 +1779,7 @@
 
           <div class="sutra-intro-security">
             <span class="sutra-sec-dot"></span>
-            <span>AASPAS Proximity Arrival · Civil Hospital Kangra OPD</span>
+            <span>AASPAS Proximity Arrival · Kangra District Hospital OPD</span>
           </div>
         </div>
 
@@ -1916,13 +1983,24 @@
   }
   function homeFor(user){return user.role==="DOCTOR"?"#/doctor/overview":user.role==="CAREGIVER"?"#/caregiver/p-ramesh/family":`#/patient/${user.patient_id}/dashboard`;}
   function resolve() {
+    clearInterval(patientArrivalTimer);
     const routeBeforeRender = location.hash || "#/";
     const scrollSnapshot = routeBeforeRender === lastRenderedRoute ? captureScrollState() : null;
     if (!initialDataValidation?.valid) { app.innerHTML = `<div class="route-error"><h1>Local demo data could not load</h1><p>Check data.js before using the application.</p></div>`; return; }
-    const parts = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent); let html;
+    const parts = location.hash.replace(/^#\/?/, "").split("/").map(part => {
+      try { return decodeURIComponent(part); } catch { return part; }
+    }); let html;
     if(parts[0] === "login") { handleLoginRoute(parts[1]); return; }
-    if(!API?.session){location.replace("#/login");return;}
+    if (!API?.session) {
+      if (["doctor", "caregiver", "patient"].includes(parts[0])) location.replace("#/login");
+      else app.innerHTML = '<div class="route-error"><h1>Page not found</h1><a class="button" href="#/login">Go to sign in</a></div>';
+      return;
+    }
     const user=API.session.user;
+    if (!["doctor", "caregiver", "patient", "consultation", "consultations"].includes(parts[0])) {
+      app.innerHTML = `<div class="route-error"><h1>Page not found</h1><a class="button" href="${homeFor(user)}">Back to your workspace</a></div>`;
+      return;
+    }
 
     // Strict Doctor Role Boundary Guard
     if (user.role === "DOCTOR") {
@@ -1931,45 +2009,56 @@
         location.replace(`#/doctor/consultations/${parts[1] || "p-ramesh"}`);
         return;
       }
-      // Never allow doctor to enter patient mode, caregiver mode, or unhandled routes
-      if (parts[0] !== "doctor") {
-        location.replace(homeFor(user));
-        return;
-      }
+
     }
 
-    const isPatientAllowed = (parts[0] === "patient") && (user.role === "DOCTOR" || (user.role === "PATIENT" && parts[1] === user.patient_id) || user.role === "CAREGIVER");
+    const isPatientAllowed = (parts[0] === "patient") && (user.role === "DOCTOR" || (user.role === "PATIENT" && parts[1] === user.patient_id) );
     if((parts[0]==="doctor"&&user.role!=="DOCTOR")||(parts[0]==="caregiver"&&user.role!=="CAREGIVER")||(parts[0]==="patient"&&!isPatientAllowed)){app.innerHTML=`<div class="route-error"><div class="eyebrow">Access denied</div><h1>This profile is not available to your signed-in account.</h1><a class="button" href="${homeFor(user)}">Return to your workspace</a></div>`;return;}
+    if (parts[0] !== "doctor") window.SehatSaathiPresenceStatus?.stop();
     const isFinalizedPrescriptionRoute = parts[0] === "doctor" && parts[1] === "prescription-record";
     const isLabPharmacyRoute = parts[0] === "doctor" && parts[1] === "lab-pharmacy";
     const isDoctorPrescriptionsRoute = parts[0] === "doctor" && parts[1] === "prescriptions";
     if (isDoctorPrescriptionsRoute && !prescriptionOverviewState.has("p-ramesh")) prescriptionOverviewState.set("p-ramesh", { loading: true });
-    const requestedDoctorPatientId = parts[0] === "doctor" && !isFinalizedPrescriptionRoute && parts[2] && parts[2] !== "overview"
-      ? parts[2] : null;
+    const patientWorkspace = ["clinical-stories", "reconciliation", "consultations", "consultation"].includes(parts[1]);
+    const requestedDoctorPatientId = parts[0] === "doctor" && !isFinalizedPrescriptionRoute
+      ? parts[2] || (patientWorkspace ? "p-ramesh" : null)
+      : null;
     const presenceStatus = window.SehatSaathiPresenceStatus?.last?.();
     let verifiedPresence = requestedDoctorPatientId && presenceStatus?.patient_id === requestedDoctorPatientId
       ? presenceStatus : state.doctorPresenceByPatient[requestedDoctorPatientId];
     if (parts[0] === "doctor" && requestedDoctorPatientId && !verifiedPresence) {
       app.innerHTML = `<div class="loading">Checking patient arrival authorization…</div>`;
-      API.request(`/presence/status?patient_id=${encodeURIComponent(requestedDoctorPatientId)}`)
+      refreshDoctorArrival(requestedDoctorPatientId)
         .then(status => { state.doctorPresenceByPatient[requestedDoctorPatientId] = status; resolve(); })
         .catch(() => { state.doctorPresenceByPatient[requestedDoctorPatientId] = {present:false, patient_id:requestedDoctorPatientId}; resolve(); });
       return;
     }
-    const isIdentityConfirmed = !!(verifiedPresence && (verifiedPresence.trust_state === "PATIENT_IDENTITY_CONFIRMED" || verifiedPresence.dimensions?.patient_identity?.state === "PATIENT_IDENTITY_CONFIRMED"));
+    const isIdentityConfirmed = !!(verifiedPresence?.present && (verifiedPresence.trust_state === "PATIENT_IDENTITY_CONFIRMED" || verifiedPresence.dimensions?.patient_identity?.state === "PATIENT_IDENTITY_CONFIRMED"));
     const backendPatientId = parts[0] === "patient" ? parts[1]
       : parts[0] === "caregiver" ? parts[1]
       : requestedDoctorPatientId && verifiedPresence?.present && verifiedPresence.patient_id === requestedDoctorPatientId && isIdentityConfirmed
         ? requestedDoctorPatientId : null;
-    if(Backend && backendPatientId && !Backend.loaded().has(backendPatientId)){app.innerHTML=`<div class="loading">Loading authorized patient record…</div>`;Backend.loadPatient(backendPatientId).then(resolve).catch(error=>{app.innerHTML=`<div class="route-error"><div class="eyebrow">Backend unavailable</div><h1>Unable to load patient record.</h1><p class="subtle">${safe(error.message)}</p><a class="button" href="#/login">Return to sign in</a></div>`});return;}
+    if(Backend && backendPatientId && !Backend.loaded().has(backendPatientId)){app.innerHTML=`<div class="loading">Loading authorized patient record…</div>`;Backend.loadPatient(backendPatientId).then(resolve).catch(error=>{app.innerHTML=`<div class="route-error"><div class="eyebrow">${error.status === 403 ? "Access denied" : "Connection issue"}</div><h1>${error.status === 403 ? "This patient is outside your access." : "Unable to load patient record."}</h1><p class="subtle">${safe(error.message)}</p><a class="button" href="${homeFor(user)}">Back to your workspace</a></div>`});return;}
     const isConsultRoute = parts[1] === "consultations" || parts[1] === "consultation";
     if(parts[0] === "doctor") {
       const PS = window.SehatSaathiPresenceStatus;
-      if (PS && (!PS.getDoctorSession() || PS.getDoctorSession().status === "OFF")) {
+      if (PS && (!PS.getDoctorSession() || PS.getDoctorSession().status === "DEGRADED")) {
         PS.ensureDoctorSession();
       }
+      if (requestedDoctorPatientId && PS) {
+        PS.onUpdate(status => {
+          if (status.patient_id !== requestedDoctorPatientId) return;
+          const prior = state.doctorPresenceByPatient[requestedDoctorPatientId];
+          state.doctorPresenceByPatient[requestedDoctorPatientId] = status;
+          if (prior?.present !== status.present || prior?.trust_state !== status.trust_state) {
+            if (!status.present) Backend.invalidate(requestedDoctorPatientId);
+            resolve();
+          }
+        });
+        PS.start(requestedDoctorPatientId);
+      }
       html=(parts[1] === "patients" && parts[3] === "clinical-story")
-        ? doctorPage("clinical-story",parts[2])
+        ? (isIdentityConfirmed && parts[4] === "visits" ? visitDetail(patientById(parts[2]),parts[5]) : isIdentityConfirmed && parts[4] === "medications" ? medicationDetail(patientById(parts[2]),parts[5]) : doctorPage("clinical-story",parts[2]))
         : (parts[1] === "patients" && parts[3] === "health-pulse")
           ? doctorPage("health-pulse",parts[2])
         : (isFinalizedPrescriptionRoute
@@ -1984,11 +2073,36 @@
                 ? doctorPage("consultations",parts[2])
                 : doctorPage(parts[1] || "overview",parts[2],isDoctorPrescriptionsRoute?prescriptionOverviewState.get("p-ramesh"):undefined)))));
     }
-    else if(parts[0] === "caregiver") { const patient=patientById(parts[1]) || currentPatient(); html=caregiverPage(patient,parts[2] || "family"); }
+    else if(parts[0] === "caregiver") { const patient=patientById(parts[1]) || currentPatient(); html=caregiverPage(patient,parts[2] || "family",parts[3]); }
     else { let patientId = parts[1] || state.patientId; const patient = patientById(patientId) || currentPatient(); state.patientId=patient.id; const page=parts[2] || "dashboard", id=parts[3];
       if(parts[0] !== "patient") { location.replace(homeFor(user)); return; }
-      if(page === "dashboard") html=dashboard(patient); else if(page === "health-pulse") html=HealthPulse ? shell(patient,"health-pulse",HealthPulse.render(patient,id)) : missing(patient,"Health Pulse","dashboard"); else if(page === "payments") html=patientPaymentsPage(patient); else if(page === "timeline") html=timeline(patient); else if(page === "visits") html=id?visitDetail(patient,id):visitsPage(patient); else if(page === "prescriptions") html=id?patientPrescriptionDetail(patient,id):patientPrescriptionsPage(patient); else if(page === "reports") html=id?reportDetail(patient,id):reportsPage(patient); else if(page === "medications") html=id?medicationDetail(patient,id):medicationsPage(patient); else if(page === "reconciliation") html=reconciliationPage(patient); else if(page === "family") html=familyPage(patient); else if(page === "hospitals") html=id?hospitalDetail(patient,id):hospitalsPage(patient); else if(page === "doctors") html=id?doctorDetail(patient,id):doctorsPage(patient); else if(page === "appointment") html=id?appointmentPage(patient,id):appointmentPage(patient); else if(page === "preconsultation") html=phase3PreconsultationPage(patient); else html=missing(patient,"Page","dashboard"); }
+      if(page === "dashboard") html=dashboard(patient); else if(page === "health-pulse") html=HealthPulse ? shell(patient,"health-pulse",HealthPulse.render(patient,id)) : missing(patient,"Health Pulse","dashboard"); else if(page === "payments") html=patientPaymentsPage(patient); else if(page === "timeline") html=timeline(patient); else if(page === "visits") html=id?visitDetail(patient,id):visitsPage(patient); else if(page === "prescriptions") html=id?patientPrescriptionDetail(patient,id):patientPrescriptionsPage(patient); else if(page === "reports") html=id?reportDetail(patient,id):reportsPage(patient); else if(page === "medications") html=id?medicationDetail(patient,id):medicationsPage(patient); else if(page === "reconciliation") html=reconciliationPage(patient); else if(page === "family") html=familyPage(patient); else if(page === "profile") html=profilePage(patient); else if(page === "hospitals") html=id?hospitalDetail(patient,id):hospitalsPage(patient); else if(page === "doctors") html=id?doctorDetail(patient,id):doctorsPage(patient); else if(page === "appointment") html=id?appointmentPage(patient,id):appointmentPage(patient); else if(page === "preconsultation") html=phase3PreconsultationPage(patient); else html=missing(patient,"Page","dashboard"); }
     app.innerHTML=html;
+    clearInterval(patientArrivalTimer);
+    if (parts[0] === "patient" && parts[2] === "dashboard") {
+      const refresh = () => refreshPatientArrival(parts[1]).catch(() => {});
+      if (!patientArrival) refresh();
+      patientArrivalTimer = setInterval(refresh, 2000);
+    }
+    app.querySelector("[data-reconciliation-patient]")?.addEventListener("change", event => {
+      location.hash = `#/doctor/reconciliation/${enc(event.target.value)}`;
+    });
+    app.querySelector("[data-generate-reconciliation]")?.addEventListener("click", async event => {
+      const button = event.currentTarget;
+      const note = app.querySelector("[data-reconciliation-status]");
+      const patientId = parts[2] || "p-ramesh";
+      button.disabled = true;
+      note.textContent = "Generating reconciliation…";
+      try {
+        await API.request(`/patients/${enc(patientId)}/reconciliation/refresh`, {method:"POST"});
+        await Backend.refreshReconciliation(patientId);
+        if (location.hash === routeBeforeRender) resolve();
+      } catch (error) {
+        note.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
     lastRenderedRoute = routeBeforeRender;
     if (isDoctorPrescriptionsRoute) {
       const listState = prescriptionOverviewState.get("p-ramesh");
@@ -2055,7 +2169,7 @@
       }
       const signedInPatientRecord = API.session.user.role === "PATIENT" ? patientById(API.session.user.patient_id) : null;
       const userDisplayName = signedInPatientRecord ? (signedInPatientRecord.name || "—") : API.session.user.display_name;
-      authArea.insertAdjacentHTML("beforeend",`${doctorPresenceHtml}<span class="auth-user">${safe(userDisplayName)} · ${safe(API.session.user.role)}</span><button class="text-action" data-logout>Log out</button>`);
+      authArea.insertAdjacentHTML("beforeend",`${doctorPresenceHtml}<span class="auth-user">${safe(userDisplayName)} · ${safe(API.session.user.role)}</span><button class="button secondary sign-out" data-logout>Sign out</button>`);
     }
     if (scrollSnapshot) restoreScrollState(scrollSnapshot);
     else window.scrollTo({top:0,behavior:"auto"});
@@ -2123,10 +2237,10 @@
       };
       presence?.onDoctorSessionUpdate?.(updatePresenceView);
       updatePresenceView(presence?.getDoctorSession?.());
-      fetch("/runtime/status", { cache: "no-store" })
+      fetch(location.hostname.endsWith(".vercel.app") ? "/api/runtime/status" : "/runtime/status", { cache: "no-store" })
         .then(response => response.ok ? response.json() : null)
         .then(runtime => {
-          beaconStatus = runtime?.services?.beacon?.status || "UNKNOWN";
+          beaconStatus = runtime?.available === false ? "DISABLED" : runtime?.services?.beacon?.status || "UNKNOWN";
           updatePresenceView(presence?.getDoctorSession?.());
         })
         .catch(() => updatePresenceView(presence?.getDoctorSession?.()));
@@ -2137,7 +2251,7 @@
           try {
             const rows = await API.request("/doctor/queue");
             queueHost.innerHTML = `<div class="section-head"><div><div class="eyebrow">LIVE OPD QUEUE</div><h2>Arrival &amp; registration</h2></div><span class="tag ok">${rows.length} appointments</span></div>` +
-              (rows.length ? `<div class="table-wrap"><table><thead><tr><th>Token</th><th>Patient</th><th>Department</th><th>Arrival</th></tr></thead><tbody>${rows.map(row => `<tr><td><b>${safe(row.token || "—")}</b></td><td>${row.arrivalVerified ? safe(row.patientName || "Verified patient") : "Identity hidden until arrival verification"}</td><td>${safe(row.department || "Not recorded")}</td><td><span class="tag ${row.arrivalVerified ? "ok" : "neutral"}">${row.arrivalVerified ? "ARRIVAL VERIFIED" : "WAITING"}</span></td></tr>`).join("")}</tbody></table></div>` : `<p class="subtle">No appointments are assigned to this doctor.</p>`);
+              (rows.length ? `<div class="table-wrap"><table><thead><tr><th>Token</th><th>Patient</th><th>Department</th><th>Arrival</th></tr></thead><tbody>${rows.map(row => `<tr><td><b>${safe(row.token || "—")}</b></td><td>${row.patientName ? `<a href="#/doctor/patients/${enc(row.patientId)}/clinical-story">${safe(row.patientName)}</a> <small>UHID ${safe(row.uhid)}</small>` : "Waiting for check-in"}</td><td>${safe(row.department || "Not recorded")}</td><td><span class="tag ${row.arrivalVerified ? "ok" : "neutral"}">${row.arrivalVerified ? "ARRIVAL VERIFIED" : "WAITING"}</span></td></tr>`).join("")}</tbody></table></div>` : `<p class="subtle">No appointments are assigned to this doctor.</p>`);
           } catch (error) {
             queueHost.innerHTML = `<div role="alert" class="notice"><b>Doctor queue could not be loaded.</b> ${safe(error.message || "Check the connection and retry.")}</div><button class="button secondary" type="button" data-retry-doctor-queue>Retry queue</button>`;
             queueHost.querySelector("[data-retry-doctor-queue]")?.addEventListener("click", loadQueue, {once:true});
@@ -2174,7 +2288,7 @@
         presence?.onDoctorSessionUpdate?.(loadValidation);
       }
     }
-    if(parts[0] === "patient" && parts[2] === "preconsultation" && Preconsultation) { const patient=patientById(parts[1]) || currentPatient(); Preconsultation.mount(patient, resolve); }
+    if((parts[0] === "patient" || parts[0] === "caregiver") && parts[2] === "preconsultation" && Preconsultation) { const patient=patientById(parts[1]) || currentPatient(); Preconsultation.mount(patient, resolve); }
     if(parts[0] === "patient" && parts[2] === "health-pulse" && HealthPulse) { const patient=patientById(parts[1]) || currentPatient(); HealthPulse.mount(patient, resolve, parts[3]); }
     if(parts[0] === "doctor" && parts[1] === "patients" && parts[3] === "clinical-story" && HealthPulse) { const patient=patientById(parts[2]) || patientById("p-ramesh"); HealthPulse.mountStory(patient, resolve); }
     if(parts[0] === "doctor" && parts[1] === "patients" && parts[3] === "health-pulse" && HealthPulse) { const patient=patientById(parts[2]) || patientById("p-ramesh"); HealthPulse.mountDoctor(patient, resolve); }
@@ -2197,13 +2311,24 @@
           relevanceHost.innerHTML = `<div class="eyebrow">RELEVANT CLINICAL CONTEXT</div><p class="subtle">Relevant context could not be loaded. Existing source-linked records remain available below.</p>`;
         });
       }
+      const setup = document.getElementById("consultation-setup-modal");
+      const dismissSetup = () => {
+        sessionStorage.setItem("ss-consultation-recording-" + parts[2], "dismissed");
+        setup?.remove();
+        app.querySelector("[data-start-consultation-btn]")?.focus();
+      };
+      setup?.querySelector("[data-consult-setup-close]")?.addEventListener("click", dismissSetup);
+      setup?.addEventListener("keydown", event => {
+        if (event.key === "Escape") dismissSetup();
+      });
+      setup?.querySelector("[data-consult-setup-close]")?.focus();
       app.querySelectorAll("[data-consult-setup-choice]").forEach(btn => {
         btn.addEventListener("click", async e => {
           e.preventDefault();
           const targetPatient = patientById(parts[2] || "p-ramesh") || currentPatient();
           const choice = btn.dataset.consultSetupChoice;
-          btn.disabled = true;
-          btn.style.opacity = "0.6";
+          const choices = [...setup.querySelectorAll("[data-consult-setup-choice]")];
+          choices.forEach(choiceButton => { choiceButton.disabled = true; });
           try {
             await window.SehatSaathiConsultation?.start(targetPatient);
             await window.SehatSaathiConsultation?.consent(targetPatient, choice === "recording" ? "CONSENT_GRANTED" : "CONSENT_DECLINED");
@@ -2217,11 +2342,10 @@
             }
             const modal = document.getElementById("consultation-setup-modal");
             if (modal) modal.remove();
-            if (window.SehatSaathiAppRerender) window.SehatSaathiAppRerender();
+            location.hash = `#/doctor/consultations/${enc(targetPatient.id)}`;
           } catch (err) {
-            console.error("Error setting up consultation:", err);
-            btn.disabled = false;
-            btn.style.opacity = "";
+            setup.querySelector("[data-consult-setup-error]").textContent = err.message;
+            choices.forEach(choiceButton => { choiceButton.disabled = false; });
           }
         });
       });
@@ -2312,12 +2436,14 @@
     app.querySelectorAll("[data-doctor-review]").forEach(button=>button.addEventListener("click",async()=>{const patientId=parts[2]||"p-ramesh";button.disabled=true;try{await Reconciliation?.review(patientId,button.dataset.doctorReview,"DOCTOR_REVIEW_ACKNOWLEDGED");button.textContent="Review acknowledged";}catch(error){button.disabled=false;alert(error.message)}}));
     app.querySelectorAll("[data-payments-refresh]").forEach(button=>button.addEventListener("click",()=>{paymentsState.patientId=null;paymentsState.phase="idle";window.SehatSaathiAppRerender();}));
     const select=document.getElementById("patient-select"); if(select) select.addEventListener("change", event => { state.patientId=event.target.value; location.hash=routeFor(state.patientId,"dashboard"); });
-    const logout=document.querySelector("[data-logout]");
-    logout?.addEventListener("click",async()=>{
-      if (window.SehatSaathiPresenceStatus?.stopDoctorSession) {
+    app.querySelector("[data-logout]")?.addEventListener("click",async()=>{
+      if (API.session?.user?.role === "DOCTOR" && window.SehatSaathiPresenceStatus?.stopDoctorSession) {
         try { await window.SehatSaathiPresenceStatus.stopDoctorSession(); } catch (_) {}
       }
       await API.logout();
+      patientArrival = null;
+      Object.keys(state.doctorPresenceByPatient).forEach(patientId => delete state.doctorPresenceByPatient[patientId]);
+      [...Backend.loaded()].forEach(Backend.invalidate);
       location.hash="#/login";
     });
   }
@@ -2346,12 +2472,8 @@
           document_number: effectiveDocNum
         })
       });
-      if (window.SehatSaathiPresenceStatus) {
-        window.SehatSaathiPresenceStatus.start(patientId);
-      }
-      setTimeout(function() {
-        resolve();
-      }, 250);
+      await refreshDoctorArrival(patientId);
+      resolve();
       return res;
     } catch (err) {
       btns.forEach((b, i) => {
@@ -2360,7 +2482,7 @@
           b.innerText = originalTexts[i] || "Retry Identity Confirmation";
         }
       });
-      alert("Identity confirmation failed: " + (err.message || err));
+      if (!triggerBtn) alert("Identity confirmation failed: " + (err.message || err));
       throw err;
     }
   };
