@@ -397,13 +397,19 @@ label { font-size: 13px; font-weight: 600; color: #33465f; }
 }
 .sutra-intro-headline { color: #fff; font-size: clamp(28px, 3.4vw, 40px); font-weight: 750; line-height: 1.15; margin: 0; }
 .sutra-intro-lead { color: rgb(234 246 242 / 88%); font-size: 15.5px; line-height: 1.65; margin: 0; max-width: 46ch; }
-.sutra-narrative-flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin-top: 6px; }
+/* phase7.css paints .sutra-narrative-flow as a white card — that made the
+   frosted step chips (white text) invisible. Keep the flow transparent on
+   the gradient and the chips readable. */
+.sutra-narrative-flow {
+  display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin-top: 6px;
+  background: transparent; border: 0; box-shadow: none; padding: 0;
+}
 .sutra-flow-item {
-  flex: 1 1 130px; background: rgb(255 255 255 / 11%); border: 1px solid rgb(255 255 255 / 20%);
+  flex: 1 1 130px; background: rgb(255 255 255 / 16%); border: 1px solid rgb(255 255 255 / 30%);
   border-radius: 14px; padding: 12px 14px; display: grid; gap: 3px;
 }
-.sutra-flow-label { font-weight: 700; color: #fff; font-size: 13.5px; }
-.sutra-flow-desc { font-size: 12px; color: rgb(234 246 242 / 80%); }
+.sutra-flow-label { font-weight: 700; color: #ffffff; font-size: 13.5px; }
+.sutra-flow-desc { font-size: 12px; color: rgb(234 246 242 / 94%); }
 .sutra-flow-sep { align-self: center; color: rgb(255 255 255 / 65%); font-weight: 700; }
 .sutra-intro-security { display: flex; align-items: center; gap: 9px; font-size: 12.5px; color: rgb(234 246 242 / 85%); margin-top: auto; }
 .sutra-intro-security .sutra-sec-dot { background: #7ee2c4; box-shadow: 0 0 0 3px rgb(126 226 196 / 22%); }
@@ -509,7 +515,12 @@ label { font-size: 13px; font-weight: 600; color: #33465f; }
 .medication-journey { display: grid; gap: 10px; }
 .medication-journey__node { border-radius: 50%; background: var(--teal-soft); color: var(--teal-dark); }
 .med-summary { border-radius: 12px; background: #fbfdff; border: 1px solid var(--line-soft); padding: 12px 14px; }
-.family-card { padding: 18px; display: flex; gap: 13px; align-items: flex-start; }
+/* .list-row uses justify-content: space-between, which pushed the family
+   member's name to the centre-right. Keep family cards left-aligned with
+   the access tag pinned to the right edge. */
+.family-card { padding: 18px; display: flex; gap: 13px; align-items: flex-start; justify-content: flex-start; }
+.family-card > div:nth-child(2) { flex: 1 1 auto; min-width: 0; text-align: left; }
+.family-card > .tag { margin-left: auto; flex: 0 0 auto; }
 .filter-note { font-size: 12.5px; color: var(--muted); background: var(--line-soft); border-radius: 9px; padding: 8px 12px; margin-bottom: 12px; }
 
 /* ---------- clinical story & consultation ---------- */

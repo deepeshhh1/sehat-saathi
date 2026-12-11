@@ -1599,7 +1599,9 @@ def presence_status(
             "patient_name":     entry["patient_name"],
             "visit_id":         entry["visit_id"],
             "verified_at":      entry["verified_at"],
+            "expires_at":       entry["expires_at"].isoformat() if entry.get("expires_at") else None,
             "expires_in_seconds": int(remaining),
+            "identity_status":  entry.get("identity_status") or "UNCONFIRMED",
             "stage":            "VERIFIED",
             "acoustic_evidence": entry.get("acoustic_evidence"),
             "trust_state":      trust_state,
@@ -1766,12 +1768,45 @@ def presence_reset(db: Session = Depends(get_db), user = Depends(require_roles("
 def own_arrival(patient_id: str, db: Session=Depends(get_db), user=Depends(current_user)):
     authorize_patient(db, user, patient_id, require_arrival=False)
     entry = _presence_read(patient_id, db, require_active_session=False)
-    active_stage = "VERIFIED" if entry else _presence_stage_read(db, patient_id)
+    # Patient-facing arrival state must stay consistent after the live
+    # presence window closes (session stop / TTL): a check-in verified
+    # today and a doctor identity confirmation for that visit remain the
+    # patient's arrival state even when `present` (live window) is False.
+    latest_verif = db.scalar(
+        select(PresenceVerification)
+        .where(PresenceVerification.patient_id == patient_id,
+               PresenceVerification.status == "VERIFIED")
+        .order_by(PresenceVerification.verified_at.desc())
+    )
+    today = datetime.utcnow().date()
+    checked_in = bool(entry) or bool(
+        latest_verif and latest_verif.verified_at and latest_verif.verified_at.date() == today
+    )
+    identity_status = entry["identity_status"] if entry else "UNCONFIRMED"
+    identity_confirmed_at = entry["identity_confirmed_at"] if entry else None
+    if identity_status != "CONFIRMED" and latest_verif:
+        assurance = db.scalar(
+            select(PatientIdentityAssurance)
+            .where(PatientIdentityAssurance.patient_id == patient_id,
+                   PatientIdentityAssurance.visit_id == latest_verif.visit_id,
+                   PatientIdentityAssurance.status == "CONFIRMED")
+            .order_by(PatientIdentityAssurance.verified_at.desc())
+        )
+        if assurance:
+            identity_status = "CONFIRMED"
+            identity_confirmed_at = assurance.verified_at.isoformat() if assurance.verified_at else None
+            checked_in = True
+    expires_at = entry["expires_at"] if entry else None
+    active_stage = "VERIFIED" if checked_in else _presence_stage_read(db, patient_id)
     return {
         "present": bool(entry),
+        "checked_in": checked_in,
         "demo_mode": _demo_mode_enabled(),
-        "verified_at": entry["verified_at"] if entry else None,
-        "identity_status": entry["identity_status"] if entry else "UNCONFIRMED",
+        "verified_at": entry["verified_at"] if entry else (latest_verif.verified_at.isoformat() if checked_in and latest_verif and latest_verif.verified_at else None),
+        "identity_status": identity_status,
+        "identity_confirmed_at": identity_confirmed_at,
+        "expires_at": expires_at.isoformat() if expires_at else None,
+        "expires_in_seconds": max(0, int((expires_at - datetime.utcnow()).total_seconds())) if expires_at else None,
         "stage": active_stage,
     }
 
@@ -1850,16 +1885,10 @@ def heartbeat_presence_session(
             if s.status == "DEGRADED":
                 s.status, s.activation_at, s.message = "ACTIVE", now, "OPD Presence Session restored."
             elif s.status != "INITIALIZING": s.message = "Heartbeat acknowledged."
-        if _demo_mode_enabled() and s.status == "ACTIVE":
-            rows = db.scalars(select(PresenceVerification).where(
-                PresenceVerification.doctor_id == doc_id,
-                PresenceVerification.status == "VERIFIED",
-                PresenceVerification.verified_at >= s.started_at,
-                PresenceVerification.expires_at > now,
-            ))
-            for row in rows:
-                if (row.acoustic_evidence or {}).get("source") == "DEMO_SIMULATION":
-                    row.expires_at = now + timedelta(seconds=DEMO_PRESENCE_TTL_SECONDS)
+        # NOTE: the heartbeat must NOT extend a verification's expires_at.
+        # The check-in expiry is a fixed deadline set at verification time
+        # (DEMO_PRESENCE_TTL_SECONDS for demo check-ins) so the UI countdown
+        # ticks down truthfully; re-check-in renews it explicitly.
         db.commit()
     return _get_doctor_session(doc_id, db)
 

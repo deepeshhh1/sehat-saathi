@@ -72,8 +72,22 @@
     const hasKnownAllergy = allergies.some(item => !/^no known|^none reported/i.test(item));
     const meds = (D()?.medicationAssertions || []).filter(item => item.patientId === patient.id && ["CURRENT", "NEEDS_VERIFICATION", "PATIENT_REPORTED"].includes(item.status));
     const currentMedsByIdentity = new Map();
+    // Identity + strength key: "Metformin" (dose 500 mg) and
+    // "Metformin 500 mg" are the same recorded medicine, listed once.
+    const medKey = item => {
+      const strengthOf = text => {
+        const match = String(text || "").toLowerCase().match(/(\d+(?:\.\d+)?)\s*(mcg|mg|g|ml|iu|units?)\b/);
+        return match ? `${match[1]}${match[2]}` : "";
+      };
+      const base = String(item.canonicalName || item.originalWording || item.id || "")
+        .toLowerCase()
+        .replace(/(\d+(?:\.\d+)?)\s*(mcg|mg|g|ml|iu|units?)\b/g, " ")
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim();
+      return `${base}|${strengthOf(item.dose) || strengthOf(item.strength) || strengthOf(item.originalWording)}`;
+    };
     meds.filter(item => item.status === "CURRENT").forEach(item => {
-      const key = String(item.canonicalName || item.originalWording || item.id).toLowerCase();
+      const key = medKey(item);
       if (!currentMedsByIdentity.has(key)) currentMedsByIdentity.set(key, []);
       currentMedsByIdentity.get(key).push(item);
     });

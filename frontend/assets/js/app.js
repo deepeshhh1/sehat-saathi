@@ -66,11 +66,39 @@
       : `#/${API?.session?.user?.role === "CAREGIVER" ? "caregiver" : "patient"}/${enc(patientId)}/${page}`;
   let patientArrival = null;
   let patientArrivalTimer;
+  // Dedupe key = normalized medicine identity + strength, so the same
+  // medicine recorded from two sources ("Metformin" + dose "500 mg" and
+  // "Metformin 500 mg") renders once instead of twice.
+  function medIdentityKey(item) {
+    const strengthOf = text => {
+      const match = String(text || "").toLowerCase().match(/(\d+(?:\.\d+)?)\s*(mcg|mg|g|ml|iu|units?)\b/);
+      return match ? `${match[1]}${match[2]}` : "";
+    };
+    const base = String(item.canonicalName || item.originalWording || item.id || "")
+      .toLowerCase()
+      .replace(/(\d+(?:\.\d+)?)\s*(mcg|mg|g|ml|iu|units?)\b/g, " ")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+    const strength = strengthOf(item.dose) || strengthOf(item.strength) || strengthOf(item.originalWording);
+    return `${base}|${strength}`;
+  }
   function currentMedicines(items) {
     const eligible = items.filter(item => ["CURRENT", "NEEDS_VERIFICATION"].includes(item.status));
     return [...new Map(eligible.slice().reverse().map(item => [
-      (item.canonicalName || item.originalWording || item.id).trim().toLowerCase(), item
+      medIdentityKey(item), item
     ])).values()].reverse();
+  }
+  // Single source of truth for every patient-side arrival surface
+  // (appointment card, story step 03, READY badge, status dot).
+  function patientArrivalState(arrival) {
+    if (!arrival) return { checkedIn: false, identityConfirmed: false, label: "Checking your arrival…" };
+    const identityConfirmed = ["CONFIRMED", "PATIENT_IDENTITY_CONFIRMED"].includes(arrival?.identity_status);
+    const checkedIn = !!(arrival?.present || arrival?.checked_in || identityConfirmed);
+    return {
+      checkedIn,
+      identityConfirmed,
+      label: identityConfirmed ? "Identity confirmed by your doctor" : checkedIn ? "Arrival verified" : "Waiting for check-in",
+    };
   }
   const state = { patientId: "p-ramesh", doctorPresenceByPatient: {} }; // URL/API identity is authoritative; no patient selector is persisted.
   let lastRenderedRoute = null;
@@ -199,6 +227,11 @@
     const pre = r.preconsultations[0];
     const intakeConfirmed = !!(pre && (pre.status === "CONFIRMED" || pre.status === "PATIENT_CONFIRMED"));
     const intakeCtaLabel = "Start Pre-Consultation →";
+    const arrivalState = patientArrivalState(patientArrival);
+    // READY FOR DOCTOR requires BOTH a confirmed story and a verified
+    // arrival — never show READY alongside "Waiting for check-in".
+    const readyForDoctor = intakeConfirmed && arrivalState.checkedIn;
+    const storyBadge = readyForDoctor ? "READY FOR DOCTOR" : intakeConfirmed ? "STORY CONFIRMED" : "STORY NOT STARTED";
 
     const todayVisitHtml = `
       <section class="sutra-visit-card">
@@ -210,11 +243,11 @@
           <span class="sutra-visit-time">${safe(appt?.date ? `${date(appt.date)} · ${appt.time || "Time pending"}` : "Schedule pending")}</span>
         </div>
         <div class="sutra-visit-status">
-          <span class="presence-dot pulse-dot" style="display:inline-block;width:7px;height:7px;background:#B45309;border-radius:50%"></span>
-          ${patientArrival?.present ? (patientArrival.identity_status === "PATIENT_IDENTITY_CONFIRMED" ? "Identity confirmed by your doctor" : "Arrival verified") : "Waiting for check-in"}
+          <span class="presence-dot ${arrivalState.checkedIn ? "" : "pulse-dot"}" style="display:inline-block;width:7px;height:7px;background:${arrivalState.checkedIn ? "#15803d" : "#B45309"};border-radius:50%"></span>
+          ${arrivalState.label}
         </div>
         <div>
-          ${patientArrival?.demo_mode && !patientArrival.present ? demoCheckinHtml(patientArrival, patient.id) : ""}
+          ${patientArrival?.demo_mode && !arrivalState.checkedIn ? demoCheckinHtml(patientArrival, patient.id) : ""}
         </div>
         <a class="button secondary" style="font-size:12.5px;padding:6px 12px;margin-top:auto" href="${routeFor(patient.id,`appointment/${appt?.id || ""}`)}">View appointment details →</a>
       </section>
@@ -228,13 +261,13 @@
 
       <div class="sutra-prep-visit-grid">
         <section class="sutra-prep-card patient-story-start">
-          <div class="patient-story-start__head"><div class="sutra-prep-eyebrow">YOUR STORY · TODAY'S VISIT</div><span class="tag ${intakeConfirmed ? "ok" : "neutral"}">${intakeConfirmed ? "READY FOR DOCTOR" : "STORY NOT STARTED"}</span></div>
+          <div class="patient-story-start__head"><div class="sutra-prep-eyebrow">YOUR STORY · TODAY'S VISIT</div><span class="tag ${readyForDoctor ? "ok" : "neutral"}">${storyBadge}</span></div>
           <h2>Your story starts here.</h2>
           <p>Share what is happening in your own words. Sehat Sankalan will organize it for your doctor to review.</p>
           <div class="patient-story-steps" aria-label="Visit preparation progress">
             <div class="patient-story-step ${intakeConfirmed ? "is-complete" : "is-current"}"><span>01</span><div><b>Tell us what’s happening</b><small>${intakeConfirmed ? "Captured" : "A few guided questions"}</small></div></div>
             <div class="patient-story-step ${intakeConfirmed ? "is-complete" : ""}"><span>02</span><div><b>Add relevant context</b><small>${intakeConfirmed ? "Organized with your story" : "Medicines and history, when relevant"}</small></div></div>
-            <div class="patient-story-step ${intakeConfirmed ? "is-current" : ""}"><span>03</span><div><b>Ready for your doctor</b><small>${intakeConfirmed ? (patientArrival?.present ? "Arrival verified" : "Waiting for check-in") : "Confirm before sharing"}</small></div></div>
+            <div class="patient-story-step ${arrivalState.identityConfirmed ? "is-complete" : intakeConfirmed ? "is-current" : ""}"><span>03</span><div><b>Ready for your doctor</b><small>${intakeConfirmed ? arrivalState.label : "Confirm before sharing"}</small></div></div>
           </div>
           <div class="sutra-prep-actions">
             <a class="button" href="${routeFor(patient.id,"preconsultation")}" style="background:var(--sutra-brand);padding:11px 20px;font-size:14px">${intakeConfirmed ? "Review your story →" : intakeCtaLabel}</a>
@@ -491,7 +524,7 @@
   }
   function reportsPage(patient) { const reports = patientRecords(patient.id).reports; return shell(patient,"reports", pageHead("Documents & investigations", "Reports", "Structured values retain the original source and any uncertainty.") + `<div class="table-wrap"><table><thead><tr><th>Report</th><th>Date & facility</th><th>Result preview</th><th>Verification</th></tr></thead><tbody>${reports.map(r => `<tr><td><a class="table-link" href="${routeFor(patient.id,`reports/${r.id}`)}">${safe(displayReportTitle(r))}</a></td><td>${date(r.date)}<br><span class="meta">${safe(r.facility)}</span></td><td>${safe(r.observations[0]?.test || "Document")} · ${safe(r.observations[0]?.value || "")}</td><td>${tag(r.observations[0]?.verificationStatus)}</td></tr>`).join("")}</tbody></table></div>`); }
   function reportDetail(patient, reportId) { const report = patientRecords(patient.id).reports.find(r => r.id === reportId); if (!report) return missing(patient,"Report", "reports"); const source = sourceById(report.sourceId); const reportHeading = displayReportTitle(report); return shell(patient,"detail", `<a class="back" href="${routeFor(patient.id,"reports")}">← All reports</a>${pageHead("Report detail", reportHeading, `${safe(report.facility)} · ${date(report.date)}`)}<div class="detail-layout"><section class="card"><div class="detail-title"><h2>${safe(reportHeading)}</h2><p class="subtle">Original document is represented by its local synthetic source record; no file is fabricated.</p></div><div class="kv"><b>Patient</b><span>${safe(patient.name)} · UHID ${safe(patient.uhid)}</span></div><div class="kv"><b>Facility</b><span>${safe(report.facility)}</span></div><div class="kv"><b>Report date</b><span>${date(report.date)}</span></div><div class="kv"><b>Original availability</b><span>${report.originalAvailable ? "Recorded as available in demo source" : "Not recorded"}</span></div><h2 style="margin-top:22px">Structured observations</h2><div class="result-grid">${report.observations.map(o => `<article class="result"><span class="meta">${safe(o.test)}</span><b>${safe(o.value)} ${safe(o.unit)}</b><span class="meta">Reference: ${safe(o.referenceRange)}</span><div class="record-state">${tag(o.indication)}${tag(o.extractionStatus)}${tag(o.verificationStatus)}</div></article>`).join("")}</div></section><aside class="stack"><section class="card"><h2>Provenance</h2>${sourceMarkup(report.sourceId)}</section><section class="notice"><h3>Reading this record</h3><p>Extraction and recognition status do not establish evidence strength. Values marked unknown or needing verification stay that way until a person verifies the source.</p></section></aside></div>`); }
-  function medicationGroups(patient) { const meds = patientRecords(patient.id).meds; return [...new Map(meds.map(m => [m.canonicalName || m.id, meds.filter(x => (x.canonicalName || x.id) === (m.canonicalName || m.id))])).entries()]; }
+  function medicationGroups(patient) { const meds = patientRecords(patient.id).meds; return [...new Map(meds.map(m => [medIdentityKey(m), meds.filter(x => medIdentityKey(x) === medIdentityKey(m))])).entries()]; }
   function medicationState(patient, key) { return patientRecords(patient.id).reconciliations.find(r => r.medicationKey === String(key).toLowerCase()) || patientRecords(patient.id).reconciliations.find(r => r.assertionIds.some(id => id === key)); }
   function medicationsPage(patient) { const groups = medicationGroups(patient); return shell(patient,"medications", pageHead("Medication story", "Medicines", "Reported use, prescription assertions, and reconciliation remain separate and source-linked.") + `<div class="grid">${groups.map(([key, assertions]) => { const latest=assertions[0]; const reconciliation = D.reconciliations.find(r => r.patientId === patient.id && r.assertionIds.some(id => assertions.some(a => a.id === id))); return `<section class="card"><div class="med-summary"><div><a class="table-link" href="${routeFor(patient.id,`medications/${enc(key)}`)}">${safe(latest.canonicalName || latest.originalWording)}</a><p class="subtle">${latest.canonicalName ? `Normalized identity: ${safe(latest.canonicalName)}` : "Identity remains unknown — original wording preserved."}</p></div>${tag(reconciliation?.state || latest.status)}</div><div class="meta">${assertions.length} dated assertion${assertions.length === 1 ? "" : "s"} · latest ${date(latest.assertedAt)}</div></section>`; }).join("") || empty("No medication assertions recorded.")}</div>`); }
   function medicationDetail(patient, key) { const decoded = decodeURIComponent(key); const assertions = patientRecords(patient.id).meds.filter(m => (m.canonicalName || m.id) === decoded); if (!assertions.length) return missing(patient,"Medication", "medications"); const rec = D.reconciliations.find(r => r.patientId === patient.id && r.assertionIds.some(id => assertions.some(a => a.id === id))); const unknown = assertions.some(m => !m.canonicalName); const title = assertions[0].canonicalName || assertions[0].originalWording; return shell(patient,"detail", `<a class="back" href="${routeFor(patient.id,"medications")}">← All medicines</a>${pageHead("Medication history", title, unknown ? "Unknown product identity — review required" : "Longitudinal assertion history")}${unknown ? `<div class="notice"><h3>Identity not verified</h3><p>The patient’s original wording is retained. No normalized medicine identity, interaction statement, safety claim, or external evidence is attached.</p></div>` : ""}<div class="detail-layout" style="margin-top:18px"><section class="card"><div class="detail-title"><h2>Assertions over time</h2><p class="subtle">Reported use and prescribed use are shown as distinct dated assertions.</p></div>${assertions.map(m => `<article class="card" style="padding:16px;margin:12px 0;background:#fbfdfd"><div class="med-summary"><div><h3>${safe(m.originalWording)}</h3><p class="meta">${date(m.assertedAt)} · ${safe(m.category.replaceAll("_"," "))}</p></div>${tag(m.status)}</div><div class="kv"><b>Normalized identity</b><span>${m.canonicalName ? safe(m.canonicalName) : "Needs verification"}</span></div><div class="kv"><b>Dose</b><span>${safe(m.dose)}</span></div><div class="kv"><b>Frequency</b><span>${safe(m.frequency)}</span></div><div class="kv"><b>Duration</b><span>${safe(m.duration)}</span></div><div class="kv"><b>Recognition confidence</b><span>${m.recognitionConfidence === 0 ? "Not established" : `${m.recognitionConfidence * 100}%`}</span></div><div class="kv"><b>Verification</b><span>${tag(m.verificationStatus)}</span></div>${sourceMarkup(m.sourceId)}</article>`).join("")}</section><aside class="stack"><section class="card"><h2>Deterministic reconciliation</h2>${rec ? `<p>${safe(rec.explanation)}</p><div class="record-state">${tag(rec.state)}${tag(rec.evidenceStrength)}</div><div class="kv"><b>Review required</b><span>${rec.reviewRequired ? "Yes" : "No"}</span></div><div class="kv"><b>Recognition confidence</b><span>${rec.recognitionConfidence === 0 ? "Not established" : `${rec.recognitionConfidence * 100}%`}</span></div>` : `<p class="subtle">No reconciliation record exists for this medication assertion group.</p>`}</section></aside></div>`); }
@@ -630,7 +663,7 @@
 
   async function refreshPatientArrival(patientId) {
     const status = await API.request(`/patients/${enc(patientId)}/arrival`);
-    const changed = status.present !== patientArrival?.present || status.demo_mode !== patientArrival?.demo_mode || status.identity_status !== patientArrival?.identity_status || status.stage !== patientArrival?.stage;
+    const changed = status.present !== patientArrival?.present || status.checked_in !== patientArrival?.checked_in || status.demo_mode !== patientArrival?.demo_mode || status.identity_status !== patientArrival?.identity_status || status.stage !== patientArrival?.stage;
     if (location.hash !== `#/patient/${enc(patientId)}/dashboard`) return;
     patientArrival = status;
     if (changed) resolve();

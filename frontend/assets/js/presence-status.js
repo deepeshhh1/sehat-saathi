@@ -31,6 +31,30 @@
   let _pollGeneration = 0;
   let _inFlightGeneration = null;
   let _lastKey    = "";   // stringified "present+visit_id" — avoids needless re-renders
+  let _countdownDeadline = null;  // epoch ms of check-in expiry (server expires_at)
+  let _countdownTimer = null;
+
+  // Live 1s countdown driven by the backend expiry timestamp. Polls
+  // re-sync the deadline from expires_at (a fixed server deadline), so
+  // the display ticks down smoothly and never resets to full.
+  function _syncCountdown(status) {
+    if (!status?.present) { _countdownDeadline = null; return; }
+    let deadline = null;
+    if (status.expires_at) {
+      const parsed = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(status.expires_at) ? status.expires_at : `${status.expires_at}Z`);
+      if (!Number.isNaN(parsed)) deadline = parsed;
+    }
+    if (deadline === null && status.expires_in_seconds != null) {
+      deadline = Date.now() + Math.max(0, status.expires_in_seconds) * 1000;
+    }
+    if (deadline !== null) _countdownDeadline = deadline;
+  }
+
+  function _tickCountdown() {
+    const el = document.querySelector("[data-presence-countdown]");
+    if (!el || _countdownDeadline === null) return;
+    el.textContent = formatCountdown((_countdownDeadline - Date.now()) / 1000);
+  }
 
   // ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -56,8 +80,8 @@
         `/presence/status?patient_id=${encodeURIComponent(patientId)}`
       );
       if (generation !== _pollGeneration) return;
-      const countdown = document.querySelector("[data-presence-countdown]");
-      if (countdown) countdown.textContent = formatCountdown(status.expires_in_seconds);
+      _syncCountdown(status);
+      _tickCountdown();
       const oldStage = _last?.stage || (_last?.present ? "VERIFIED" : "WAITING");
       const newStage = status.stage || (status.present ? "VERIFIED" : "WAITING");
       if (oldStage !== newStage) {
@@ -108,6 +132,7 @@
     if (_timer) return;           // already polling
     _poll();                      // immediate first call
     _timer = setInterval(_poll, POLL_INTERVAL_MS);
+    if (!_countdownTimer) _countdownTimer = setInterval(_tickCountdown, 1000);
   }
 
   function formatCountdown(seconds) {
@@ -125,6 +150,11 @@
 
   function stop() {
     _pollGeneration++;
+    _countdownDeadline = null;
+    if (_countdownTimer) {
+      clearInterval(_countdownTimer);
+      _countdownTimer = null;
+    }
     if (_timer) {
       clearInterval(_timer);
       _timer = null;
@@ -342,6 +372,7 @@
 
   function injectPresenceStatus(status) {
     if (status.patient_id === PATIENT_ID) _pollGeneration++;
+    _syncCountdown(status);
     _last = status;
     const key = _changeKey(status);
     _lastKey = key;
