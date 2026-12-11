@@ -234,7 +234,7 @@
           <div class="patient-story-steps" aria-label="Visit preparation progress">
             <div class="patient-story-step ${intakeConfirmed ? "is-complete" : "is-current"}"><span>01</span><div><b>Tell us what’s happening</b><small>${intakeConfirmed ? "Captured" : "A few guided questions"}</small></div></div>
             <div class="patient-story-step ${intakeConfirmed ? "is-complete" : ""}"><span>02</span><div><b>Add relevant context</b><small>${intakeConfirmed ? "Organized with your story" : "Medicines and history, when relevant"}</small></div></div>
-            <div class="patient-story-step ${intakeConfirmed ? "is-current" : ""}"><span>03</span><div><b>Ready for your doctor</b><small>${intakeConfirmed ? "Waiting for arrival check-in" : "Confirm before sharing"}</small></div></div>
+            <div class="patient-story-step ${intakeConfirmed ? "is-current" : ""}"><span>03</span><div><b>Ready for your doctor</b><small>${intakeConfirmed ? (patientArrival?.present ? "Arrival verified" : "Waiting for check-in") : "Confirm before sharing"}</small></div></div>
           </div>
           <div class="sutra-prep-actions">
             <a class="button" href="${routeFor(patient.id,"preconsultation")}" style="background:var(--sutra-brand);padding:11px 20px;font-size:14px">${intakeConfirmed ? "Review your story →" : intakeCtaLabel}</a>
@@ -525,7 +525,9 @@
       </div></div>
       ${billLines || `<p class="subtle">No itemized lines.</p>`}
       <div class="kv" style="border-top:1px solid var(--sutra-border);padding-top:8px;margin-top:8px"><b>Total</b><span><b>${total}</b></span></div>
-      <div style="margin-top:10px"><span class="tag warn">Demo payment \u2014 no real money moves</span></div>
+      <div style="margin-top:10px"><span class="tag warn">Demo payment \u2014 no real money moves</span>
+        ${!isReceipt ? ` <a class="button secondary" href="/phone.html?patient_id=${enc(intent.patient_id)}&amp;intent_id=${enc(intent.id)}">Review payment</a>` : ""}
+      </div>
     </section>`;
   }
   function paymentsContent(patient) {
@@ -539,7 +541,7 @@
         : `<div class="card"><p class="subtle">Could not load payments: ${safe((st.error && st.error.message) || "unknown error")}</p><div style="margin-top:10px"><span class="tag warn">Demo payment \u2014 no real money moves</span></div></div>`;
     } else {
       body = `<div class="section-head" style="margin:18px 0 10px"><div><h2>Pending</h2><p class="subtle">Awaiting authorization</p></div></div>
-        ${st.pending.length ? st.pending.map(i => paymentIntentCard(i, false)).join("") : empty("No pending payment requests.")}
+        ${st.pending.length ? st.pending.map(i => paymentIntentCard(i, false)).join("") : empty("No pending payment requests. A request will appear after your doctor issues a bill.")}
         <div class="section-head" style="margin:18px 0 10px"><div><h2>Receipts</h2><p class="subtle">Completed demo payments</p></div></div>
         ${st.completed.length ? st.completed.map(i => paymentIntentCard(i, true)).join("") : empty("No completed payments yet.")}`;
     }

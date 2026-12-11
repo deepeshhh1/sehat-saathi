@@ -447,7 +447,7 @@
                   <span class="doc-icon">📄</span>
                   <div>
                     <b>${esc(t.document_data.title || "Uploaded Document")}</b>
-                    <small>${esc(t.document_data.sourceType || "MEDICAL_RECORD")} · ${t.document_data.ocrExtracted ? "OCR Analyzed ✓" : "Recorded"}</small>
+                    <small>${esc((t.document_data.sourceType || "Medical record").replaceAll("_", " ").toLowerCase())} · ${t.document_data.ocrExtracted ? "OCR Analyzed ✓" : "Recorded"}</small>
                   </div>
                 </div>
               ` : ""}
@@ -565,7 +565,7 @@
           ${field("Symptoms", "symptom_details", symptomText)}
           ${field("Timing and triggers", "symptom_timing", timingText)}
           ${recorded("Conditions", "conditions", chronic.join(", "))}
-          ${recorded("Medicines", "medicines", meds.map(m => m.originalWording || m.canonicalName).filter(Boolean).join(" · "))}
+          ${recorded("Medicines", "medicines", [...new Set(meds.map(m => m.originalWording || m.canonicalName).filter(Boolean))].join(" · "))}
           ${recorded("Allergies", "allergies", allergies.map(a => typeof a === "string" ? a : a.name || a.wording).filter(Boolean).join(", "))}
           ${recorded("Relevant history and reports", "history", [...new Set(reports.map(r => r.reportType || r.title).filter(Boolean))].join(" · "))}
           ${meds.some(m => m.status === "NEEDS_VERIFICATION") ? `<div class="review-item"><span class="review-label">Needs review <span class="tag warn" style="font-size:10px">PATIENT REPORTED</span></span><p style="margin:6px 0 0"><b>Guggulu</b> · identity / strength not verified. Your doctor will review it.</p></div>` : ""}
@@ -684,24 +684,24 @@
       <div class="modal-backdrop" id="ocr-modal-backdrop">
         <div class="ocr-modal-card">
           <div class="modal-header">
-            <h3>Verify Scanned Document</h3>
+            <h3>${ocr.ocrExtracted ? "Review scanned document" : "Enter document details"}</h3>
             <button type="button" class="modal-close-btn" id="btn-close-ocr">✕</button>
           </div>
           <div class="modal-body">
-            <p class="subtle">${s.ocrModal.ocrExtracted ? "Review the extracted details before adding them to your story." : "OCR unavailable. Enter the document details manually."}</p>
+            <p class="subtle">${ocr.ocrExtracted ? "Review the extracted details before adding them to your story." : "OCR unavailable. Enter the document details manually."}</p>
             <div class="ocr-details-box">
               <label>Document Title / Description
                 <input id="ocr-doc-title" class="clinical-input" value="${esc(ocr.title || 'Medical Document')}">
               </label>
-              <div class="ocr-meta-grid">
-                <div><b>Type:</b> ${esc(ocr.sourceType || "LAB_REPORT")}</div>
-                <div><b>Detected Date:</b> ${esc(ocr.date || "Date unknown")}</div>
-                <div><b>Confidence:</b> <span class="tag ok">${esc(ocr.confidence || "MEDIUM")}</span></div>
-              </div>
-              <div class="ocr-summary-text">
-                <b>Clinical Extraction:</b>
-                <p>${esc(ocr.clinicalSummary || ocr.rawText || "Document text captured.")}</p>
-              </div>
+              ${ocr.ocrExtracted ? `
+                <div class="ocr-meta-grid">
+                  <div><b>Type:</b> ${esc((ocr.sourceType || "Document").replaceAll("_", " ").toLowerCase())}</div>
+                  <div><b>Document date:</b> ${ocr.date ? formatDate(ocr.date) : "Not recorded"}</div>
+                </div>
+              ` : ""}
+              <label>Relevant document details
+                <textarea id="ocr-doc-summary" class="clinical-input" rows="4">${esc(ocr.clinicalSummary || ocr.rawText || "")}</textarea>
+              </label>
               ${ocr.unresolvedMed ? `
                 <div class="ocr-warn-box">
                   ⚠ <b>Product Alert:</b> <i>${esc(ocr.unresolvedMed.originalWording)}</i> detected. Unverified product identity is preserved for doctor attention.
@@ -1475,11 +1475,18 @@
     if (closeOcrBtn) closeOcrBtn.addEventListener("click", () => { s.ocrModal = null; rerender(); });
     if (cancelOcrBtn) cancelOcrBtn.addEventListener("click", () => { s.ocrModal = null; rerender(); });
 
+    root.querySelector("#ocr-doc-summary")?.addEventListener("input", event => event.target.setCustomValidity(""));
     const confirmOcrAttachBtn = root.querySelector("#btn-confirm-ocr-attach");
     if (confirmOcrAttachBtn) {
       confirmOcrAttachBtn.addEventListener("click", () => {
         const titleInput = root.querySelector("#ocr-doc-title");
-        const docData = { ...s.ocrModal, title: titleInput?.value?.trim() || s.ocrModal.title };
+        const details = root.querySelector("#ocr-doc-summary").value.trim();
+        if (!details) {
+          root.querySelector("#ocr-doc-summary").setCustomValidity("Enter the relevant document details.");
+          root.querySelector("#ocr-doc-summary").reportValidity();
+          return;
+        }
+        const docData = { ...s.ocrModal, title: titleInput?.value?.trim() || s.ocrModal.title, clinicalSummary: details };
         s.ocrModal = null;
         sendMessage(`Attached document: ${docData.title}`, null, "ocr_upload", docData);
       });
@@ -1526,7 +1533,8 @@
         const value = event.target.value;
         const key = event.target.dataset.reviewField;
         s.summary = s.summary || {};
-        s.summary.symptoms = s.summary.symptoms || {};
+        s.summary.symptoms = Array.isArray(s.summary.symptoms)
+          ? {associated: s.summary.symptoms.join(" · ")} : s.summary.symptoms || {};
         if (key === "concern") {
           s.summary.concern = value;
           s.summary.reason = value;

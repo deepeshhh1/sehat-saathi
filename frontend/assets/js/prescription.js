@@ -602,7 +602,7 @@
               <span>·</span>
               <span><b>OPD Token:</b> <mark class="token-chip">${esc(token)}</mark></span>
               <span>·</span>
-              <span><b>Consultation:</b> <span class="tag ${c.status === "COMPLETED" ? "ok" : "warn"}">${esc(c.status)}</span></span>
+              <span><b>Consultation:</b> <span class="tag ${c.status === "COMPLETED" ? "ok" : "warn"}">${esc(c.status === "IN_PROGRESS" ? "In progress" : c.status.toLowerCase())}</span></span>
             </div>
           </div>
           <div class="rx-header-actions">

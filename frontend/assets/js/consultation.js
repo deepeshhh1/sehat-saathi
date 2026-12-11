@@ -90,7 +90,7 @@
         <small>${allergies.length ? esc((patient.allergies || []).map(item => typeof item === "string" ? "STATUS NOT RECORDED" : item.status || "STATUS NOT RECORDED").join(", ")) : "No allergy record does not establish NKDA"}</small>
       </div>
       <div class="context-rail-block"><b>Conditions on file</b>${(patient.chronicConditions || []).length ? `<ul>${patient.chronicConditions.map(item => `<li>${esc(item)}</li>`).join("")}</ul>` : `<p class="subtle">Not recorded</p>`}</div>
-      <div class="context-rail-block"><b>Current medicines</b>${currentMeds.length ? `<ul>${currentMeds.slice(0, 4).map(group => `<li>${esc(group[0].originalWording || group[0].canonicalName || "Medicine not identified")} <small>${esc([...new Set(group.map(item => item.verificationStatus || item.status || "Status not recorded"))].join(" · "))}</small></li>`).join("")}</ul>` : `<p class="subtle">Not recorded</p>`}</div>
+      <div class="context-rail-block"><b>Current medicines</b>${currentMeds.length ? `<ul>${currentMeds.slice(0, 4).map(group => `<li>${esc(group[0].originalWording || group[0].canonicalName || "Medicine not identified")} <small>${esc([...new Set(group.map(item => recordLabel(item.verificationStatus || item.status || "Status not recorded")))].join(" · "))}</small></li>`).join("")}</ul>` : `<p class="subtle">Not recorded</p>`}</div>
       <div class="context-rail-block"><b>Recent vitals</b>${recentVitals.length ? `<ul>${recentVitals.map(item => `<li>${esc(item.type || "Vital")}: <b>${esc(item.value ?? "Not recorded")} ${esc(item.unit || "")}</b><small>${esc(item.status || "Source not recorded")} · ${esc(item.date || "Date not recorded")}</small></li>`).join("")}</ul>` : `<p class="subtle">Not recorded</p>`}</div>
       <a class="context-full-history" href="#/doctor/patients/${esc(patient.id)}/clinical-story">View full clinical story →</a>
     `;
@@ -604,6 +604,15 @@
   function render(patient) {
     let c = getActiveConsultation(patient.id);
     if (!c) {
+      const presence = readPresenceStatusSync(patient.id);
+      if (presence?.present && presence.trust_state !== "PATIENT_IDENTITY_CONFIRMED") {
+        return `<section class="card consult-start">
+          <h1>Confirm patient identity</h1>
+          <p>Verify ${esc(patient.name)}’s UHID in person before starting the consultation.</p>
+          <button class="button" data-start-confirm-identity>Confirm UHID ${esc(patient.uhid)}</button>
+          <p role="alert" data-start-identity-error></p>
+        </section>`;
+      }
       const startError = consultStartErrors[patient.id];
       if (startError) {
         // The backend gates consultation start on verified arrival + identity
@@ -1592,7 +1601,7 @@
         ${result ? `
           <div class="ocr-results-card">
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <b>Extracted Document: ${esc(result.document_type || "Medical Document")}</b>
+              <b>Extracted Document: ${esc(recordLabel(result.document_type || "Medical Document"))}</b>
               <span class="subtle">Model: ${esc(result.model || "Gemini 2.5 Flash")}</span>
             </div>
             
@@ -1884,7 +1893,7 @@
 
           <footer class="rx-doc-footer">
             <div class="rx-footer-note">
-              <small>Prescription status: ${esc(rx.status)}. ${options.attested === true ? "Doctor attestation is present in the consultation audit." : options.attested === false ? "No doctor attestation event is recorded in the consultation audit." : "Attestation audit status is unavailable."} Clinical content is read-only.</small>
+              <small>Prescription status: ${esc(recordLabel(rx.status))}. ${options.attested === true ? "Doctor attestation is present in the consultation audit." : options.attested === false ? "No doctor attestation event is recorded in the consultation audit." : "Attestation audit status is unavailable."} Clinical content is read-only.</small>
             </div>
             <div class="rx-signature-block">
               <div class="signature-stamp">✓ CLINICALLY VERIFIED</div>
@@ -1931,6 +1940,15 @@
     const root = document.getElementById("main-content");
     if (!root) return;
     const pId = patient.id;
+
+    root.querySelector("[data-start-confirm-identity]")?.addEventListener("click", async event => {
+      try {
+        delete consultStartErrors[patient.id];
+        await window.confirmPatientIdentity(patient.id, "IN_PERSON_UHID_MATCH", patient.uhid, event.currentTarget);
+      } catch (error) {
+        root.querySelector("[data-start-identity-error]").textContent = error.message;
+      }
+    });
 
     root.querySelector("[data-consult-start-retry]")?.addEventListener("click", () => {
       delete consultStartErrors[pId];
