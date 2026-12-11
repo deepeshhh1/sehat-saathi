@@ -20,10 +20,14 @@ from backend.seed import run as seed  # noqa: E402
 _BOOTSTRAP_LOCK_KEY = 613500721
 
 
-def _seeded():
+def _seeded(connection=None):
     try:
-        with engine.connect() as connection:
+        if connection is not None:
             return connection.execute(
+                text("SELECT 1 FROM users WHERE id = 'u-doctor'")
+            ).scalar() is not None
+        with engine.connect() as own:
+            return own.execute(
                 text("SELECT 1 FROM users WHERE id = 'u-doctor'")
             ).scalar() is not None
     except SQLAlchemyError:
@@ -34,7 +38,12 @@ def _run_seed():
     try:
         seed()
     except IntegrityError:
-        # A concurrent instance seeded first; that is success for us.
+        # A concurrent instance is seeding; wait briefly for its commit
+        # instead of failing startup on the insert race.
+        for _ in range(20):
+            if _seeded():
+                return
+            time.sleep(0.25)
         if not _seeded():
             raise
 
@@ -59,7 +68,7 @@ def _seed_once():
                     break
                 if attempt < 20:
                     connection.execute(text("SELECT pg_sleep(0.25)"))
-            if locked and not _seeded():
+            if locked and not _seeded(connection):
                 # The open transaction holds the xact lock (pinning one
                 # pooled server connection) while seed() writes through
                 # its own session; other instances see try-lock fail and
