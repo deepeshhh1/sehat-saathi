@@ -1954,6 +1954,7 @@
     const root = document.getElementById("main-content");
     if (!root) return;
     const pId = patient.id;
+    const pInfo = getPatient(pId);
 
     root.querySelector("[data-start-confirm-identity]")?.addEventListener("click", async event => {
       try {
@@ -2630,7 +2631,7 @@
           const doConfirm = confirm(`Patient Physical Identity Check Required:\n\nIndependent in-person patient physical identity assurance must be confirmed via registered UHID (${pInfo.uhid || "10482"}) before finalizing and sealing protected clinical records.\n\nClick OK to confirm patient physical identity in person now and finalize.`);
           if (doConfirm) {
             try {
-              await window.confirmPatientIdentity(patient.id, "IN_PERSON_UHID_MATCH", pInfo.uhid, b);
+              await window.confirmPatientIdentity(patient.id, "IN_PERSON_UHID_MATCH", pInfo.uhid, null);
               const active = getActiveConsultation(patient.id);
               await API.request(`/consultations/${active.id}/finalize`, {
                 method: "POST", body: JSON.stringify({attested:true})
@@ -2695,7 +2696,7 @@
           const doConfirm = confirm(`Patient Physical Identity Check Required:\n\nIndependent in-person patient physical identity assurance must be confirmed via registered UHID (${pInfo.uhid || "10482"}) before finalizing and sealing protected clinical records.\n\nClick OK to confirm patient physical identity in person now and finalize.`);
           if (doConfirm) {
             try {
-              await window.confirmPatientIdentity(patient.id, "IN_PERSON_UHID_MATCH", pInfo.uhid, b);
+              await window.confirmPatientIdentity(patient.id, "IN_PERSON_UHID_MATCH", pInfo.uhid, null);
               const active = getActiveConsultation(patient.id);
               await API.request(`/consultations/${active.id}/finalize`, {
                 method: "POST", body: JSON.stringify({attested:true})
