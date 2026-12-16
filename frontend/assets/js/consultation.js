@@ -26,6 +26,44 @@
   const ocrState = {};       // patientId -> { file, previewUrl, scanning, result, error }
   const demoSampleByPatient = {};
   const consultStartErrors = {}; // patientId -> last consultation-start failure message (e.g. arrival gate)
+
+  // The typed clinical summary must survive rerenders AND page reloads
+  // (e.g. a hard refresh) before it is confirmed to the backend; keeping it
+  // only in summaryDrafts lost the doctor's text and finalize then failed
+  // with "Enter a doctor-reviewed clinical summary" (live bug, 16 Dec 2026).
+  const summaryDraftStorageKey = (patientId, consultationId) =>
+    `ss-summary-draft-${patientId}-${consultationId || "active"}`;
+  function persistSummaryDraft(patientId, consultationId) {
+    try {
+      const draft = summaryDrafts[patientId];
+      if (!draft) return;
+      sessionStorage.setItem(summaryDraftStorageKey(patientId, consultationId), JSON.stringify({
+        summary: draft.summary || "",
+        doctorObservations: draft.doctorObservations || ""
+      }));
+    } catch (_) {}
+  }
+  function readPersistedSummaryDraft(patientId, consultationId) {
+    try {
+      const raw = sessionStorage.getItem(summaryDraftStorageKey(patientId, consultationId));
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) { return null; }
+  }
+  function clearPersistedSummaryDraft(patientId, consultationId) {
+    try { sessionStorage.removeItem(summaryDraftStorageKey(patientId, consultationId)); } catch (_) {}
+  }
+  // Pull the current textarea values into the draft (and storage) so no
+  // rerender/reload/finalize path can act on stale or empty state.
+  function syncSummaryDraftFromDom(patientId, consultationId) {
+    const textField = document.getElementById("rx-summary-text");
+    const obsField = document.getElementById("rx-summary-obs");
+    if (!textField && !obsField) return summaryDrafts[patientId];
+    summaryDrafts[patientId] = summaryDrafts[patientId] || { historyPoints: [], status: "DRAFT" };
+    if (textField) summaryDrafts[patientId].summary = textField.value;
+    if (obsField) summaryDrafts[patientId].doctorObservations = obsField.value;
+    persistSummaryDraft(patientId, consultationId);
+    return summaryDrafts[patientId];
+  }
   let consultationDemoShortcutHandler = null;
   const presenceStateCache = {}; // patientId -> statusObj
 
@@ -145,6 +183,9 @@
     };
     const notesText = Object.values(notes).filter(Boolean).join("\n");
     if (Consultation()?.notes) await Consultation().notes(patient, notesText, notes);
+
+    // "Save draft" must also capture the typed clinical summary.
+    syncSummaryDraftFromDom(pId, getActiveConsultation(pId)?.id);
 
     const draft = Prescription()?.getDraft(pId);
     if (draft) {
@@ -580,6 +621,20 @@
         };
       } else {
         summaryDrafts[pId] = buildSehatSankalanDraft(pId);
+        // Restore text typed before a reload/rerender wiped memory state.
+        const persisted = readPersistedSummaryDraft(pId, c.id);
+        if (persisted) {
+          summaryDrafts[pId].summary = persisted.summary || "";
+          summaryDrafts[pId].doctorObservations = persisted.doctorObservations || "";
+        }
+      }
+    } else if (!summaryDrafts[pId].summary && !c.confirmedClinicalSummary) {
+      const persisted = readPersistedSummaryDraft(pId, c.id);
+      if (persisted?.summary) {
+        summaryDrafts[pId].summary = persisted.summary;
+        if (!summaryDrafts[pId].doctorObservations) {
+          summaryDrafts[pId].doctorObservations = persisted.doctorObservations || "";
+        }
       }
     }
 
@@ -2420,12 +2475,18 @@
       }
     });
 
-    // Input sync for clinical summary text and observations
+    // Input sync for clinical summary text and observations. Create the
+    // draft if missing (never drop typed text) and persist it so a reload
+    // or rerender cannot lose it before finalization.
     root.querySelector("#rx-summary-text")?.addEventListener("input", e => {
-      if (summaryDrafts[pId]) summaryDrafts[pId].summary = e.target.value;
+      summaryDrafts[pId] = summaryDrafts[pId] || { historyPoints: [], status: "DRAFT" };
+      summaryDrafts[pId].summary = e.target.value;
+      persistSummaryDraft(pId, c.id);
     });
     root.querySelector("#rx-summary-obs")?.addEventListener("input", e => {
-      if (summaryDrafts[pId]) summaryDrafts[pId].doctorObservations = e.target.value;
+      summaryDrafts[pId] = summaryDrafts[pId] || { historyPoints: [], status: "DRAFT" };
+      summaryDrafts[pId].doctorObservations = e.target.value;
+      persistSummaryDraft(pId, c.id);
     });
 
     // Save Clinical Summary to Backend & Longitudinal History
@@ -2457,8 +2518,9 @@
         return;
       }
 
-      const summaryText = document.getElementById("rx-summary-text")?.value || "";
-      const obs = document.getElementById("rx-summary-obs")?.value || "";
+      syncSummaryDraftFromDom(pId, c.id);
+      const summaryText = summaryDrafts[pId]?.summary || readPersistedSummaryDraft(pId, c.id)?.summary || "";
+      const obs = summaryDrafts[pId]?.doctorObservations || "";
       const summaryError = document.getElementById("summary-save-error");
       if (!summaryText.trim()) {
         if (summaryError) {
@@ -2487,6 +2549,7 @@
         await Prescription()?.saveDraft(patient);
 
         summaryDrafts[pId].status = "CONFIRMED";
+        clearPersistedSummaryDraft(pId, c.id);
         if (c) c.confirmedClinicalSummary = { summary: summaryText, status: "CONFIRMED" };
         rerender();
       } catch (err) {
@@ -2522,6 +2585,7 @@
       disclosure.open = true;
     });
     root.querySelector("[data-trigger-continuous-finalize]")?.addEventListener("click", () => {
+      syncSummaryDraftFromDom(pId, c.id);
       const draft = Prescription()?.getDraft(pId) || { assessment: [] };
       const currentAssessments = draft.assessment || [];
       if (!currentAssessments.length) {
@@ -2558,6 +2622,7 @@
         const origText = b.textContent;
         b.textContent = "Confirming Identity...";
         try {
+          syncSummaryDraftFromDom(pId, c.id);
           await window.confirmPatientIdentity(patient.id, "IN_PERSON_UHID_MATCH", pInfo.uhid, b);
           rerender();
           const activeModal = document.getElementById("continuous-finalize-modal");
@@ -2597,18 +2662,35 @@
         document.getElementById("section-clinical-assessment")?.scrollIntoView({ behavior: "smooth", block: "center" });
         return;
       }
+      // Capture whatever is currently typed before reading the draft, so
+      // finalize never sends an empty summary the doctor actually wrote.
+      syncSummaryDraftFromDom(pId, c.id);
+      const summaryText = summaryDrafts[pId]?.summary || readPersistedSummaryDraft(pId, c.id)?.summary || "";
+      const obs = summaryDrafts[pId]?.doctorObservations || "";
+      if (!summaryText.trim()) {
+        if (modal) modal.style.display = "none";
+        focusConsultationArea("summary", root);
+        const summaryError = document.getElementById("summary-save-error");
+        if (summaryError) {
+          summaryError.textContent = "Add a short doctor-reviewed clinical summary before saving. The patient story and AI draft are suggestions; confirm the wording yourself.";
+          summaryError.style.display = "block";
+        }
+        const summaryField = document.getElementById("rx-summary-text");
+        summaryField?.setAttribute("aria-invalid", "true");
+        summaryField?.focus();
+        return;
+      }
       if (modal) modal.style.display = "none";
       try {
         // 1. Save doctor-reviewed clinical summary to backend SQLite first
-        const summaryText = document.getElementById("rx-summary-text")?.value || summaryDrafts[pId]?.summary || "";
-        const obs = document.getElementById("rx-summary-obs")?.value || summaryDrafts[pId]?.doctorObservations || "";
         await Consultation()?.confirmSummary(patient, {
           summary: summaryText,
-          history_points: summaryDrafts[pId].historyPoints || [],
+          history_points: summaryDrafts[pId]?.historyPoints || [],
           doctor_observations: obs
         });
         summaryDrafts[pId] = summaryDrafts[pId] || {};
         summaryDrafts[pId].status = "CONFIRMED";
+        clearPersistedSummaryDraft(pId, c.id);
         if (c) c.confirmedClinicalSummary = { summary: summaryText, status: "CONFIRMED" };
 
         // 2. Save draft instructions from textarea
