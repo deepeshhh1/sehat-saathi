@@ -236,3 +236,14 @@ The live demo runs on Vercel: the static frontend is served from `frontend/` (se
 - AASPAS Pay is a simulation; it never contacts a payment provider.
 - The phone microphone response at 19.2 kHz, speaker output and locked-screen listener survival need physical device testing per phone model.
 - This project is a hackathon demo. It is not production healthcare security and must not be used with real patient data.
+
+## Browser session regression tests
+
+The browser now saves a sign-in only after the profile request succeeds.
+Logging out cancels a pending login. A response from a previous account
+cannot supply data to the active account or sign it out with a delayed 401.
+
+Run `node --test tests/api_session.test.js` with Node 18 or newer.
+The tests supply synthetic responses, including delayed replies, missing
+JSON and empty responses. They exercise the browser API client in isolation.
+The multi-portal workflow and deployed backend require separate checks.
